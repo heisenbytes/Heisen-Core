@@ -7,7 +7,7 @@
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint src",
     "compare-i18n": "node scripts/compare-i18n.js",
     "find_dead_exports": "node scripts/find-dead-exports.js",
     "find_orphans": "node scripts/find-orphans.js"
