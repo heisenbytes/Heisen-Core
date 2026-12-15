@@ -303,3 +303,11 @@ Each phase records a checkpoint entry after completion:
 - **Roadmap/checkpoint status**: W1 Task 4 remains **in progress, not complete**; C-14 remains **open**; A-03 remains **open/unverified**. No other dependency batch or roadmap stage started.
 - **Commit/push**: this checkpoint is part of the W1 Task 4 B02 implementation commit; the final commit hash, branch, and push result are reported in that response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` remain at their prior tips.
 - **Next**: Wait for the user’s next instruction. Do not start another B02 batch, any CTO stage, W3 Task 5, or W3 Task 6.
+
+---
+
+## Correction — W1 Task 4 B02 Lockfile and Manifest SHA (2026-12-15)
+
+- **Correction**: The working/editted `backend/package.json` SHA-256 is `ec33b91366f3235093346180142ff84a3c14e2f62976fe0712194b3b538d3089`; the committed blob SHA-256 is `ab683c975ceaa592e69786b9536910898935e39294c1dd491826f8fed40d0e32` because Git normalized line endings when committing. The working/editted `backend/package-lock.json` SHA-256 is `b0ac377bfbc31ead088a3674ee031059ec53b59866d24051b77739555e7bbebb`; the committed blob SHA-256 is `6f107464db8321bea5f5cdb546e5a54a34a5809be446019908d184f91556c0c2` for the same reason. The working tree matches `HEAD`; the 111-entry removal delta, root dependencies 43 → 42, and two metadata-only `dev: true` flags remain accurate. C-14 remains open; A-03 remains open/unverified. No package/lockfile content changed by this correction.
+- **Commit/push**: this correction is part of the W1 Task 4 B02 implementation documentation commit series; the final hash and push result are reported in the response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` remain at their prior tips.
+- **Next**: Wait for the user’s next instruction.
