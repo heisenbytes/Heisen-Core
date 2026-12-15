@@ -89,3 +89,17 @@ Each phase records a checkpoint entry after completion:
 - **Observations**: Primary is authoritative v2.0.0; `.speckit` is subordinate and applies only where the primary is silent. Section XV is a non-normative deferred-findings register; C-01–C-23/A-01–A-05 are preserved with original IDs and open/partial status. A-05/C-03 record the current `cookie-service.js` path of `/`; DEF-003/009/010 map to the open token-version/reset/reuse gaps. Frontend lint/test-runner/dependency remediation remain separate Tasks 3–5.
 - **Deferred**: CTO security remediation (C-01–C-13 and other audit findings), frontend test harness (Task 4), dependency remediation (Task 5), final full gate (Task 6).
 - **Next**: Commit/push only `001-auth-session-starter` after checks pass, then start Task 2. Do not advance `main` or `backup/wip-20260401-145039`.
+
+---
+
+## Workstream Task 2B: Task 2 Documentation / Master Roadmap (2026-12-15)
+
+- **Status**: COMPLETE — documentation only; commit/push follows review
+- **Scope**: Determine whether Task 2 documentation was already complete; update the tracked `defect-log.md` with one canonical master roadmap (W1 Tasks 1–4, W2 Stages 1–3, W3 Tasks 5–6), exact order/dependencies, statuses, C-14 Task 2A facts/proposed batches/compatibility risks, the C-21 unresolved mapping, and a traceability matrix for C-01–C-23/A-01–A-05. Add this checkpoint only.
+- **Files changed**: `specs/001-auth-session-starter/defect-log.md` (canonical master roadmap, C-14 dependency record, C-21 unresolved mapping, traceability matrix); `specs/001-auth-session-starter/checkpoint-log.md` (this checkpoint). No manifests, lockfiles, application code, governance files, or other files changed.
+- **Pre-edit verification**: repository root/branch/HEAD/worktree clean; both files tracked; no force-add; no `.gitignore` change; no package/manifest/lockfile edits; no audits/tests/lint/build/application commands run.
+- **Checks**: preflight clean; `git diff --check` result recorded in the Task 2B response; only two intended files staged; `git diff --cached --name-only` exactly two paths; content assertions for the exact order, 2A/2B statuses, counts 67/212, 57/184, 30/115, 12/90, 97/69, 267/242, 144 (13/131), C-14 open, C-21 unresolved, 28 matrix rows, and no duplicate roadmap.
+- **Observations**: Task 2 documentation was incomplete: `defect-log.md` had only the CTO deferred index; it lacked the canonical master roadmap, traceability matrix, C-14 dependency record, C-21 conflict mapping, and stage-assignment pending-review note. Added one roadmap in `defect-log.md`; `checkpoint-log.md` contains only this checkpoint. C-14 remains open. C-21 remains unresolved; A-02 remains separate. Stage contents/assignments are proposed pending review because the user-approved stage descriptions were not in the Task 2B evidence set. No finding closed.
+- **Deferred**: W1 Task 3 (lint), W1 Task 4 (test runner), all W2 Stages 1–3, W3 Task 5 (dependency remediation), and W3 Task 6 (final gate) are not started. Task 3 was not started. C-14 remains open; no dependency was fixed.
+- **Commit/push**: this checkpoint is part of the documentation commit; the final commit hash, branch, and push result are reported in the Task 2B response. Do not advance `main` or the backup branch.
+- **Next**: Commit/push only `001-auth-session-starter` after checks pass; then wait for the user's next instruction. Do not start Task 3.

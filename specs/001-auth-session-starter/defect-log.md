@@ -297,3 +297,214 @@ The following findings are deferred/open and are not implemented by the Task 1 g
 | A-05 | Refresh cookie path `/` | Medium | Open; current `cookie-service.js` |
 
 Preserved with original IDs. No finding has been closed by this governance task.
+
+---
+
+## Workstream 1/2/3 master roadmap, C-14 dependency record, and traceability (Task 2B, 2026-12-15)
+
+This is the canonical master roadmap. It is the only master roadmap in the repository. `checkpoint-log.md` contains only the documentation-task checkpoint, not a competing roadmap. Status is as of 2026-12-15. No finding has been closed by Task 1, Task 2A, or this documentation task.
+
+### 1. Exact sequential order and dependencies
+
+Required order:
+
+`W1 Task 1 → W1 Task 2 → W1 Task 3 → W1 Task 4 → W2 Stage 1 → W2 Stage 2 → W2 Stage 3 → W3 Task 5 → W3 Task 6`
+
+No task or stage is skipped, merged, reordered, or invented. W1 Task 2 is split into **2A** (read-only dependency assessment) and **2B** (this documentation). W1 Task 2 is complete only after both parts. W3 Task 5 is reviewed dependency remediation; W3 Task 6 is the final full verification gate. W2 Stages 1–3 are the CTO audit's production-security remediation stages. Their internal contents are pending review (§5); the order and the statuses below are fixed.
+
+Dependencies:
+- W1 Task 2 depends on W1 Task 1 (governance baseline).
+- W1 Task 3 and W1 Task 4 depend on W1 Task 2's documented dependency/tooling plan; any test/lint dependencies must appear in that matrix.
+- W2 Stage 1 depends on W1 Task 4 (stable lint/test baseline) and on W1 Task 2's dependency plan for dependency-adjacent remediation.
+- W2 Stage 2 depends on W2 Stage 1.
+- W2 Stage 3 depends on W2 Stage 2.
+- W3 Task 5 depends on W1 Task 2, W1 Task 3, W1 Task 4, and W2 Stages 1–3, or on an explicit user-approved resequencing.
+- W3 Task 6 depends on W3 Task 5 and completion of W2 Stages 1–3.
+
+### 2. Execution status for every task
+
+| Order | Workstream | Task / stage | Purpose | Status | Dependencies | Notes |
+|---:|---|---|---|---|---|---|
+| 1 | W1 | Task 1 | Reconcile Spec Kit governance and HEISEN-CORE constitution | **COMPLETE** | — | Commit `47dff4d344a3f8b155863f48046e98cb293785c2`; pushed only to `001-auth-session-starter`. No finding closed. |
+| 2 | W1 | Task 2 — 2A | Read-only dependency risk assessment | **COMPLETE** | W1 Task 1 | No repo changes; C-14 remains open; lockfiles unchanged. |
+| 3 | W1 | Task 2 — 2B | This master roadmap, C-14 dependency record, and traceability matrix | **COMPLETE** | W1 Task 1, 2A | C-14 remains open; C-21 mapping unresolved; stage contents pending review. |
+| 4 | W1 | Task 3 | Restore a real, working frontend lint gate | **NOT STARTED** | W1 Task 2 | A-03; no lint/test/build/audit run in this task. |
+| 5 | W1 | Task 4 | Make the existing frontend test suite executable and reliable | **NOT STARTED** | W1 Task 2 | A-04; no test-runner install or test run in this task. |
+| 6 | W2 | Stage 1 | CTO production-security remediation stage 1 | **NOT STARTED** | W1 Task 4; W1 Task 2 plan | Contents pending review (§5). |
+| 7 | W2 | Stage 2 | CTO production-security remediation stage 2 | **NOT STARTED** | W2 Stage 1 | Contents pending review (§5). |
+| 8 | W2 | Stage 3 | CTO production-security remediation stage 3 | **NOT STARTED** | W2 Stage 2 | Contents pending review (§5). |
+| 9 | W3 | Task 5 | Reviewed dependency remediation | **NOT STARTED** | W1 Task 2/3/4; W2 Stages 1–3 | Task 2A plan is recommendation-only. |
+| 10 | W3 | Task 6 | Final full verification gate | **NOT STARTED** | W3 Task 5; W2 Stages 1–3 | Includes backend unit/integration, frontend lint/tests, and audits if in scope. |
+
+W1 Task 2A/2B statuses reflect the actual work: 2A was read-only and made no repository changes; 2B is this documentation task. No dependency is labeled fixed. No finding is closed.
+
+### 3. C-14 dependency record (Task 2A evidence; C-14 remains open)
+
+**Task 2A mode:** read-only, no package changes, no lockfile edits, no installs, no audits re-run in this task. `backend/package-lock.json`, `frontend/package-lock.json`, and root `package-lock.json` were reported unchanged. No finding is fixed.
+
+**Package-entry vs unique-advisory terminology:** `npm audit` keys its `vulnerabilities` map by package, not by advisory. The “findings” counts below are **package entries**; “unique advisories” counts de-duplicated advisory URLs/GHSAs. The historical 7 Critical / 34 High is a **package-entry** count, not a unique-advisory count. Do not conflate them.
+
+| Root / scope | Package entries | Unique advisories | Entry severity C/H/M/L | Advisory severity C/H/M/L |
+|---|---:|---:|---|---|
+| backend full | 67 | 212 | 6 / 32 / 19 / 10 | 9 / 105 / 83 / 15 |
+| backend production | 57 | 184 | 6 / 26 / 15 / 10 | 9 / 93 / 68 / 14 |
+| frontend full | 30 | 115 | 2 / 12 / 14 / 2 | 5 / 51 / 54 / 5 |
+| frontend production | 12 | 90 | 1 / 8 / 2 / 1 | 4 / 38 / 44 / 4 |
+| Combined package entries | 97 full / 69 production | 327 per-root sum full / 274 production | 8 / 44 / 33 / 12 full; 7 / 34 / 17 / 11 production | 14 / 156 / 137 / 20 full; 13 / 131 / 112 / 18 production |
+| Cross-root unique union | — | 267 full / 242 production | — | — |
+
+The cross-root union accounts for 60 shared full-audit advisories and 32 shared production advisories (notably axios/form-data/follow-redirects in both roots). A combined per-root sum is not a unique-advisory total. Production unique Critical/High is **144** (13 Critical, 131 High); 13/131 is the advisory-level figure, while 7/34 is the production package-entry figure.
+
+**Production package/advisory summary (lockfile-resolved; `Direct` is npm audit `isDirect`; installed versions from `npm ls`; the audit itself is lockfile-only):**
+
+| Package | Direct | Installed | C/H | M/L | `fixAvailable` | Notes |
+|---|---|---|---:|---:|---|---|
+| tar | false | 6.2.0 | 22 | 4 | true | Via `bcrypt > @mapbox/node-pre-gyp`; build/install path, not login request path |
+| handlebars | false | 4.7.7 | 7 | 4 | `server@0.0.3` downgrade | Via unused nested `server`/`hbs` |
+| mongoose | true | 8.0.1 | 6 | 5 | true | Used models/DB; mongodb 7.10 path may require Mongoose 9.13.6 |
+| cross-spawn | false | 7.0.3 | 3 | 0 | true | Via unused `archiver`/glob |
+| mongodb | false | 6.2.0, 7.1.0 | 1 | 0 | true | Driver; Mongoose 9 path |
+| proxy-addr | false | 2.0.7 | 1 | 0 | true | Via Express |
+| axios | true | 1.7.2 | 14 | 20 | true | Direct but no static backend imports; frontend has its own axios |
+| multer | true | 1.4.4 | 10 | 1 | `multer@2.5.0` major | Used avatar upload; major migration |
+| brace-expansion | false | 1.1.11, 2.0.1 | 5 | 3 | true | Transitive |
+| engine.io | false | 6.5.5 | 4 | 0 | true | Via unused nested `server`/socket.io |
+| nodemailer | true | 7.0.13 | 4 | 16 | `nodemailer@10.6.7` major | Used email provider; major compatibility spike |
+| js-yaml | false | 4.1.0 | 3 | 2 | true | Transitive |
+| minimatch | false | 3.1.2, 5.1.6, 9.0.5 | 3 | 2 | true | Transitive |
+| path-to-regexp | false | 0.1.7, 6.2.2 | 3 | 0 | true | Transitive |
+| body-parser | true | 1.20.2 | 2 | 1 | true | Via Express |
+| form-data | false | 4.0.5 | 1 | 0 | true | Via axios |
+| @faker-js/faker | true | 8.4.1 | 1 | 0 | `@faker-js/faker@10.6.0` major | Unused |
+| socket.io-parser | false | 4.2.4 | 2 | 0 | true | Via unused nested socket.io |
+| ws | false | 8.17.1 | 2 | 1 | true | Via socket.io |
+| compression | false | 1.7.4 | 1 | 0 | true | Transitive |
+| dicer | false | 0.2.5 | 1 | 0 | `multer@2.5.0` | Via multer |
+| glob | false | 10.4.5, 7.1.6, 7.2.3 | 1 | 2 | `swagger-jsdoc@1.2.1` downgrade | Transitive; downgrade not recommended |
+| jws | false | 3.2.2 | 1 | 0 | true | Via jsonwebtoken |
+| lodash | false | 4.17.21 | 1 | 1 | true | Transitive |
+| validator | false | 13.12.0 | 1 | 1 | true | Via express-validator |
+| express | true | 4.19.2 | 0 | 1 | true | Used server framework |
+| hbs | false | 4.2.0 | 0 | 1 | `server@0.0.3` downgrade | Via unused nested server |
+| baseline-browser-mapping | false | 2.10.9 | 0 | 1 | true | Transitive |
+| follow-redirects | false | 1.15.11 | 0 | 1 | true | Via axios |
+| moment | true | 2.30.1 | 0 | 1 | true | Direct but no static imports |
+| morgan | true | 1.10.0 | 0 | 3 | true | Direct but no static imports |
+| qs | false | 6.11.0, 6.15.0 | 0 | 4 | true | Transitive |
+| uuid | true | 10.0.0, 8.3.2, 9.0.1 | 0 | 1 | `uuid@14.0.3` major | Used; major migration |
+| @babel/core | false | 7.29.0 | 0 | 1 | true | Transitive |
+| cookie | false | 0.4.0, 0.4.1, 0.4.2, 0.6.0 | 0 | 1 | `server@0.0.3` downgrade | Via nested server |
+| formidable | false | 2.1.2, 3.5.4 | 0 | 1 | true | Transitive |
+| on-headers | false | 1.0.2 | 0 | 1 | true | Transitive |
+| send | false | 0.18.0 | 0 | 1 | true | Transitive |
+| serve-static | false | 1.15.0 | 0 | 1 | true | Transitive |
+
+**Frontend production summary:** `next` 15.5.4 (direct, 18 C/H + 20 M/L, audit fix `15.5.29`), `axios` 1.14.0 (direct, 12 + 22, true), `zod` 4.3.6 (direct, 1 + 0, true), `js-cookie` 3.0.5 (direct, 1 + 0, true), `next-intl` 4.8.3 (direct, 0 + 2, true), `nanoid` 3.3.11 (3 + 0, true), `sharp` 0.34.5 (3 + 0, `next@15.5.29` parent), `postcss` 8.4.31/8.5.8 (2 + 2, `next@15.5.29` parent), `form-data` 4.0.5 (1 + 0, true), `source-map-js` 1.2.1 (1 + 0, true), `follow-redirects` 1.15.11 (0 + 1, true). No unused frontend production direct dependency was identified from the manifest/entry-point review.
+
+**Carrier/parent entries (zero direct advisories; not independent findings):** `@mapbox/node-pre-gyp`, `bull`, `busboy`, `cookie-parser`, `csurf`, `express-session`, `express-validator`, `mailtrap`, `node-cron`, `resend`, `response-time`, `rimraf`, `server`, `socket.io`, `socket.io-adapter`, `svix`, and `swagger-jsdoc` (backend). `swagger-jsdoc` is used by `backend/docs/swagger/index.js`; its audit suggestion is a major downgrade to `1.2.1`, not a recommended path. Frontend production has no zero-direct-advisory carrier entries.
+
+**Unused/legacy backend direct dependencies (static evidence; verify before removal):**
+
+| Package | Evidence | Expected elimination / note |
+|---|---|---|
+| `server` | No import/require; self-named external dependency; app uses `index.js` | Eliminates handlebars/hbs, socket.io/engine.io/ws/socket.io-parser, csurf/express-session/response-time/compression/formidable, nested body-parser/path-to-regexp/cookie, and the largest cluster |
+| `archiver` | No import/require | Eliminates cross-spawn, archiver glob/minimatch/brace-expansion, lodash archiver path |
+| `axios` | No import/require; frontend has its own axios | Eliminates 14 C/H + 20 M/L and axios-driven form-data/follow-redirects production paths |
+| `mailtrap` | No import; email provider uses nodemailer Ethereal SMTP | Eliminates mailtrap carrier and nodemailer/axios mailtrap paths |
+| `multer-gridfs-storage` | No import; `multer.memoryStorage()` in upload middleware; constitution says GridFS is not current | Eliminates duplicate multer/mongodb paths |
+| `gridfs-stream` | No import; same memory/Cloudinary path | Legacy cleanup; no advisory entry |
+| `morgan` | No import; pino is used for logging | Eliminates 3 M/L and morgan/on-headers path |
+| `moment` | No import; date-fns is used | Eliminates 1 M/L |
+| `cors` | No import; custom `credentialsMiddleware` implements CORS from env; `config/cors-options.js` dead | Removes duplicate CORS dependency; verify origins/preflight |
+| `node-cache` | No import | Cleanup |
+| `cron-parser` | No import | Cleanup |
+| `node-cron` | No import | Eliminates node-cron carrier and uuid node-cron path |
+| `resend` | No import; email uses nodemailer | Eliminates resend/svix/uuid paths |
+| `@faker-js/faker` | No import; no seed-script use found | Eliminates 1 C/H |
+| `@babel/plugin-syntax-import-meta` | No import; no Babel config/build file found | MEDIUM; verify build/toolchain before removal |
+
+`swagger-jsdoc` is used, `bull` is used by `services/email/email.queue.js`, `cookie-parser` is used in `app.js`, `uuid` is used by `model/User.js` and the request-id middleware, `jsonwebtoken` is used in auth, `express-validator` is used in validation, `multer` is used in upload middleware, and `nodemailer` is used by the Ethereal provider. These must be fixed by parent upgrade, not removal.
+
+**Proposed batches (recommendations only; not approved changes):**
+
+| Batch | Scope | Why this order | Compatibility risk | Verification gate |
+|---|---|---|---|---|
+| 0. Baseline | Record preflight/hashes/audit JSON/clean tree | Established | None | Confirm clean tree/hashes before change |
+| 1. Remove confirmed unused/legacy | `server`, `archiver`, `axios`, `mailtrap`, `multer-gridfs-storage`, `gridfs-stream`, `morgan`, `moment`, `cors`, `node-cache`, `cron-parser`, `node-cron`, `resend`, `@faker-js/faker`, investigate `@babel/plugin-syntax-import-meta` | Independent of upgrades; largest clusters | Low if truly unused; MEDIUM for Babel plugin; verify no dynamic import/CLI | Audit re-run, unit/integration, build/typecheck, lint, lockfile diff, smoke uploads/email/logging/CORS/queues |
+| 2. Safe patch/minor for used paths | `express` 4.22.3, `body-parser` 1.20.9, `cookie-parser` 1.4.7, `jsonwebtoken` 9.0.3/jws 3.2.3 review, `express-validator` 7.3.2, `swagger-jsdoc` 6.3.0, frontend `next` 15.5.29, `zod` 4.6.7, `js-cookie` 3.0.8, `axios` 1.22.0, `next-intl` 4.9.2 minimal or 4.17.3 latest | Used runtime fixes without largest migrations | Low–medium; JWT/Next still need tests | Unit/integration/build/lint/smoke, audit re-run; no behavior claims without tests |
+| 3. Major migrations with spikes | `multer` 2.5.0, `nodemailer` 10.6.7, `uuid` 11.1.1 minimal or 14.0.3 latest, `mongoose` 9.13.6 if needed for mongodb 7.10.0, `bcrypt` 6.0.0 or bcryptjs evaluation, `jsonwebtoken`/jws override only if needed | Used production paths with major/native risk | High; upload/email/auth/token/native/build compatibility | Dedicated branch/release candidate; full suites; hash/token/upload/email tests; rollback; no silent auth/email behavior changes |
+| 4. Frontend lint/test toolchain | Align `eslint-config-next` 15.5.4→15.5.29 and `eslint` 9.39.4→9.39.5 as a set; add Vitest 4.1.12/jsdom/`@vitejs/plugin-react`/Testing Library/jest-dom; add test scripts; investigate `@hookform/devtools`/`@tailwindcss/typography` without downgrading to 4.2.0/0.5.4 | Addresses A-03/A-04 and, after verification, resolves many dev-only advisories | Medium; new dev deps require constitution amendment; React 19/Next 15/Vitest 4 compatibility | `npm run lint` exit 0, all 32 frontend tests, build, audit re-run, coverage report; no skips/weakened assertions |
+| 5. Special investigations / reviewed overrides | bcrypt/tar/rimraf/node-pre-gyp strategy; transitive lodash override/replacement; JWT/bcrypt overrides; tar acceptance; reject/investigate `swagger-jsdoc@1.2.1`, `bull@1.1.3`, `server@0.0.3`, `@hookform/devtools@4.2.0`, `@tailwindcss/typography@0.5.4` | Not blanket upgrades; downgrade/wrong-parent/build-time decisions | High for JWT/bcrypt; low for documentation | Isolated branch, override rationale, lockfile diff, targeted tests, security review; no production auth/email changes without approval |
+
+**Compatibility risks to preserve:** major changes for `multer`, `nodemailer`, `uuid`, `mongoose`/mongodb, `bcrypt`/tar, and JWT/jws; Mongoose 9 may be required to reach mongodb 7.10.0; the `server`/`swagger-jsdoc`/`bull` fix suggestions are downgrades/wrong parents and are not safe defaults; `@hookform/devtools@4.2.0` and `@tailwindcss/typography@0.5.4` are downgrades from installed 4.4.0/0.5.19; `tar` has 22 C/H but sits behind `bcrypt > @mapbox/node-pre-gyp`; `cross-spawn`/`handlebars` are high-severity but their parents are unused. No `fixAvailable: false` entries were observed; `true` does not mean a safe direct upgrade. Proposed versions are review candidates, not approved.
+
+**C-14 status:** OPEN / DEFERRED. The assessment is complete; no dependency was upgraded, removed, pinned, or fixed. The plan requires a separate approval and execution task.
+
+### 4. Required Task 2A facts preserved
+
+- Backend full: 67 package entries / 212 unique advisories; backend production: 57 / 184.
+- Frontend full: 30 / 115; frontend production: 12 / 90.
+- Combined package entries: 97 full / 69 production.
+- Cross-root unique advisory union: 267 full / 242 production.
+- Production unique Critical/High: 144 (13 Critical, 131 High).
+- The earlier 7 Critical / 34 High figure refers to package-entry counts, not unique advisories.
+- Task 2A was read-only; lockfiles were reported unchanged; C-14 is still open. No dependency is labeled fixed.
+- Task 2A proposed versions and `fixAvailable` suggestions are recommendations to review, not approved changes.
+
+### 5. Unresolved mappings, C-21 conflict, and pending stage review
+
+**C-21 conflict — unresolved; do not close, rename, or overwrite C-21.**
+
+1. **CTO finding as reported in Phase 0:** a middleware auth re-export points to a missing module, with related dead-code/dependency observations. This is the task brief's characterization of C-21.
+2. **Conflicting artifact entry:** the defect-log's C-21 row currently reads “No test for email send failures” (Medium-Low, Open/deferred), which is an email/SMTP test-gap finding, not the middleware re-export.
+
+**Code evidence for the missing re-export:** `backend/middleware/auth/index.js:3` exports `verifyToken` from `./auth.js`; `backend/middleware/auth/auth.js` does not exist. `backend/middleware/index.js:2` re-exports `./auth/index.js`, but no source imports `middleware/index.js`, so the broken re-export is dead/latent. `backend/middleware/auth/index.js` exports `authTokenMiddleware` from `./authTokenMiddleware.js` and `verifyToken` from `./auth.js`.
+
+**Decision:** preserve both pieces of evidence. If the CTO report is the source of truth, C-21 is the middleware re-export and the artifact row is mislabeled; if the artifact is the source of truth, the middleware re-export is a new finding. A new finding ID (for example, DEF-014 or C-24) or a documented source-of-truth correction requires user approval. Keep C-21 open/deferred. Keep A-02 as its own 2FA/SMTP test finding unless the user approves a source-of-truth correction. The email-send-failure test gap and the missing middleware module are not the same issue.
+
+**Stage assignments pending review.** The exact user-approved contents of W2 Stages 1–3 were not present in the evidence set available to Task 2B. The order and the statuses above are fixed; the stage contents and C/A-to-stage assignments below are a **proposed mapping pending user approval**, not a user-approved stage definition. Do not treat them as approved scope.
+
+| Stage | Proposed scope (pending review) | Findings in proposed scope |
+|---|---|---|
+| W2 Stage 1 | Authentication/session core: reset/email-change URL, refresh atomicity/reuse, cookie path, access-token revocation/logout-all, CSRF/session fixation, tokenVersion enforcement | C-01, C-02, C-03, C-04, C-05, C-11, A-01, A-05 (A-05 duplicates C-03) |
+| W2 Stage 2 | Input handling, logging, validation, rate limiting, caching, secrets/input limits | C-06, C-07, C-08, C-09, C-10, C-13, C-16, C-17 |
+| W2 Stage 3 | Operational/testing/DevOps/API/informational | C-15, C-18, C-19, C-20, C-21 (email-test reading), C-22, C-23; A-02 if testing infrastructure is in stage scope; A-03/A-04 remain W1 Tasks 3/4 |
+
+Dependency remediation is W3 Task 5 (C-12 and C-14 remediation), while C-14 assessment/documentation is W1 Task 2A/2B. A-03 is W1 Task 3; A-04 is W1 Task 4; A-02 is W3 Task 6 (final gate/test isolation), with W2 Stage 3 only if the stage explicitly covers testing infrastructure. C-23 is informational/no action. These assignments are proposals pending review; they do not add, skip, merge, or reorder the required order.
+
+### 6. Traceability matrix: C-01–C-23 and A-01–A-05
+
+Status legend: “Open/deferred” means not implemented and not closed. “Proposed” means the stage assignment is pending user review. “Assessment complete” means only the Task 2A analysis was done; remediation is not.
+
+| ID | Finding | Baseline status / severity | Assigned workstream / task / stage | Implementation status | Verification evidence | Remaining risk |
+|---|---|---|---|---|---|---|
+| C-01 | Password-reset/email-change links built from request Origin/Referer/Host; no configurable base URL | Confirmed / Critical | W2 Stage 1 (proposed; pending review) | Not implemented | CTO index; `backend/controllers/auth/password-reset.controller.js:14` uses `req.headers.origin \|\| req.headers.referer`; `backend/use-cases/auth/forgot-password.use-case.js:71-72` builds the reset URL | Open/deferred; auth change deferred; fixed base URL/allowlist and spoofed-header tests still required |
+| C-02 | No refresh-token reuse-detection atomicity/revocation test; production returns 500 on reuse (login path) | Confirmed / High | W2 Stage 1 (proposed; pending review) | Not implemented | CTO index; `backend/services/auth/token-service.js` reuse/revocation logic; index records the login-path 500 | Open/deferred; atomicity/lease/transaction and parallel-refresh/crash tests required |
+| C-03 | Refresh cookie path `/` instead of `/api/v1/auth/refresh` | Confirmed / High | W2 Stage 1 (proposed; pending review) | Not implemented | CTO index; `backend/services/auth/cookie-service.js` uses `/` | Open/deferred; scope change and cookie behavior tests required |
+| C-04 | Password reset revokes refresh tokens but does not revoke access tokens; no logout-all/access-token epoch | Confirmed / High | W2 Stage 1 (proposed; pending review) | Not implemented | CTO index; password reset use case; no access-token epoch/logout-all integration | Open/deferred; access-token revocation/epoch and logout-all tests required |
+| C-05 | No CSRF protection on cookie-authenticated endpoints | Confirmed / High | W2 Stage 1 (proposed; pending review) | Not implemented | CTO index; no CSRF token/verify middleware found for cookie-authenticated routes | Open/deferred; CSRF design, double-submit/sync-token, and negative tests required |
+| C-06 | User enumeration on registration; distinct responses/messages | Confirmed / High (conditional) | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; registration response/error paths | Open/deferred; conditional; uniform responses and enumeration tests required |
+| C-07 | SMTP/email secrets in environment, no key rotation/secret management | Confirmed / High | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; SMTP/email configuration | Open/deferred; secret rotation/management and rotation tests required |
+| C-08 | No request size/JSON limit configured; default limits may be absent | Confirmed / Medium | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; body-parser/request configuration | Open/deferred; explicit limits, early rejection, and oversized-body tests required |
+| C-09 | Sensitive data in logs (passwords, tokens, user identifiers) | Confirmed / Medium-High | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; logging middleware/use cases | Open/deferred; redaction, log scrubbing, and regression tests required |
+| C-10 | HTTP caching headers may permit sensitive response caching | Confirmed / High-Medium | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; response headers/cache configuration | Open/deferred; no-store/private headers and response tests required |
+| C-11 | No CSRF/session-fixation hardening on password reset/email change | Confirmed / Medium | W2 Stage 1 (proposed; pending review) | Not implemented | CTO index; reset/email-change flows | Open/deferred; CSRF/session-fixation controls and tests required |
+| C-12 | Outdated dependencies with no version pins/integrity beyond lockfile | Confirmed / Low | W3 Task 5 (dependency remediation) | Not implemented | CTO index; Task 2A C-14 record/package matrix | Open/deferred; low; remediation depends on W3 Task 5 approval |
+| C-13 | Missing rate limiting on OTP/verification endpoints (conditional) | Confirmed / Medium (conditional) | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; OTP/verification routes | Open/deferred; conditional; per-account/per-IP counters and tests required |
+| C-14 | Dependency audit: package-entry/unique-advisory counts and proposed remediation plan | Confirmed / High | W1 Task 2A/2B (assessment/documentation); remediation W3 Task 5 | Assessment complete; remediation not implemented | Task 2A counts (67/212, 57/184, 30/115, 12/90; 97/69; 267/242; 144 C/H); C-14 record in §3 | Open/deferred; no dependency fixed; proposed versions are review candidates |
+| C-15 | No CI/CD, containerization, graceful Redis/Bull shutdown | Confirmed / High (operational) | W2 Stage 3 (proposed; pending review) | Not implemented | CTO index; no CI/CD/container/graceful-shutdown assets found | Open/deferred; operational; deploy/manifests/health/shutdown work required |
+| C-16 | No API rate limiting on expensive endpoints (conditional) | Confirmed / Medium-Low (conditional) | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; expensive endpoints | Open/deferred; conditional; endpoint-specific limits and tests required |
+| C-17 | No request validation/limits on some routes (conditional) | Confirmed / Low-Medium (conditional) | W2 Stage 2 (proposed; pending review) | Not implemented | CTO index; route validation/limits | Open/deferred; conditional; validation/limits and tests required |
+| C-18 | No health/readiness depth or structured dependency checks | Confirmed / Low | W2 Stage 3 (proposed; pending review) | Not implemented | CTO index; health/readiness implementation | Open/deferred; low; deeper checks, dependency probes, and tests required |
+| C-19 | No CORS origin allowlist tests | Confirmed / Medium | W2 Stage 3 (proposed; pending review) | Not implemented | CTO index; CORS middleware/config | Open/deferred; allowlist tests and negative cases required |
+| C-20 | No API documentation consistency checks | Confirmed / Low (Potential/Open) | W2 Stage 3 (proposed; pending review) | Not implemented | CTO index; Swagger/docs consistency | Open/deferred; low; consistency checks/tests required |
+| C-21 | MAPPING CONFLICT: CTO report says middleware auth re-export points to a missing module; artifact says no test for email send failures | Confirmed / Medium-Low (email-test reading); middleware re-export is the CTO-reported C-21 | W2 Stage 3 for the email-test reading (proposed; pending review); middleware re-export unresolved/new finding pending approval | Not implemented; mapping unresolved | CTO index; `backend/middleware/auth/index.js:3` → missing `./auth.js`; `backend/middleware/index.js:2` → dead barrel; no source imports `middleware/index.js` | Open/deferred; do not close/rename/overwrite; source-of-truth correction or new finding ID (DEF-014/C-24) needs approval |
+| C-22 | No test for 404/error envelope | Confirmed / Medium | W2 Stage 3 (proposed; pending review) | Not implemented | CTO index; 404/error-handler behavior | Open/deferred; 404/envelope tests required |
+| C-23 | Informational: no known exploit | Informational / No current exploit | No action; tracked in W2 Stage 3 for completeness | No action | CTO index | Open/informational; no remediation; retain for traceability |
+| A-01 | Change-password increments tokenVersion but middleware does not enforce; refresh docs not explicitly revoked | Confirmed / High (Partial/Open; current pre-save hook exists) | W2 Stage 1 (proposed; pending review) | Not implemented | CTO index; change-password use case/tokenVersion; refresh-token revocation | Open/deferred; tokenVersion enforcement, refresh revocation, and tests required |
+| A-02 | 2FA login integration returns 500 instead of 200; SMTP credentials rejected | Confirmed / Medium (Open/test isolation) | W3 Task 6 (final gate/test isolation); W2 Stage 3 only if testing infrastructure is in stage scope (proposed) | Not implemented; not re-run in Task 2B | CTO index; 2FA integration test/SMTP failure; final gate required | Open/test isolation; exact root cause unresolved; do not change production email/auth semantics without approval |
+| A-03 | Frontend lint crashes in eslint-config-next flat config | Confirmed / Medium (Open/tooling) | W1 Task 3 (lint gate) | Not implemented | CTO index; frontend lint TypeError/flat-config crash | Open/tooling; W1 Task 3 must restore meaningful linting without global disables |
+| A-04 | Frontend tests unexecutable: no runner/devDeps/test script | Confirmed / Medium (Open/tooling) | W1 Task 4 (test runner) | Not implemented | CTO index; no runner binaries/test script; `vitest.config.js` and 32 test files exist | Open/tooling; W1 Task 4 must make the suite executable without weakening assertions |
+| A-05 | Refresh cookie path `/` | Confirmed / Medium (Open; current `cookie-service.js`) | W2 Stage 1 (proposed; pending review; duplicates C-03) | Not implemented | CTO index; `backend/services/auth/cookie-service.js` path `/` | Open/deferred; duplicate of C-03; coordinate with C-03 to avoid conflicting fixes |
+
+Coverage: C-01–C-23 and A-01–A-05 are all represented. No finding is closed. C-14 is assessment-only. C-21 is explicitly unresolved. Stage assignments marked “proposed” are pending user review. A-02 remains separate from the C-21 email-test reading.
