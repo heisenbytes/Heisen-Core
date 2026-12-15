@@ -238,3 +238,27 @@ Each phase records a checkpoint entry after completion:
 - **Correction**: The B01 lockfile delta contains **eight** `@next/swc-*` platform entries, not ten. The 24-entry total remains correct. The prior checkpoint entry’s “ten” wording was a count error; this correction supersedes it for accuracy. No package/lockfile changes; C-14 remains open; A-03 remains open/unverified.
 - **Commit/push**: this correction is part of the W1 Task 4 B01 lockfile-delta investigation documentation commit series; the final hash and push result are reported in the response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` remain at their prior tips.
 - **Next**: Wait for the user’s decision on B01.
+
+---
+
+## B01 @swc/helpers Peer Validation (2026-12-15)
+
+- **Task ID**: W1 Task 4 B01 @swc/helpers peer validation.
+- **Decision**: The `next-intl/node_modules/@swc/core@1.15.21` peer on `@swc/helpers` is **optional** (`peerDependenciesMeta["@swc/helpers"].optional: true`), confirmed in both the tracked lockfile and registry metadata. Removing the nested `0.5.20` is therefore **not** a required-peer/install-safety failure. The root `0.5.15` does not satisfy the peer range `>=0.5.17`, so resolution may fall back to an unmet optional peer; that is an optional-peer/unresolved-peer condition, not a concrete install failure. “Install-unsafe” is not substantiated on this basis. B01 remains blocked pending a clean lockfile resolution for the unrelated churn; the user must decide whether to proceed or re-approve.
+- **Verified state**: branch `001-auth-session-starter`; HEAD `dda3ad7a0c012cd681cc5312e0b95e9bda1386d7`; worktree clean; B01 manifest/lockfile pre-B01 (`next@15.5.4`, `eslint-config-next@15.5.4`, `eslint@9.39.4`; lock root `fantasy-coach-client`).
+- **Exact peer metadata**:
+  - Path: `node_modules/next-intl/node_modules/@swc/core`
+  - Version: `1.15.21`
+  - `peerDependencies["@swc/helpers"]`: `>=0.5.17`
+  - `peerDependenciesMeta["@swc/helpers"].optional`: `true`
+  - Registry metadata for `@swc/core@1.15.21` matches: same peer range and `optional: true`.
+- **All `@swc/helpers` entries in the tracked lockfile**:
+  - `node_modules/@swc/helpers` — `0.5.15`
+  - `node_modules/next-intl/node_modules/@swc/helpers` — `0.5.20`
+- **Resolution evidence**: The nested `@swc/core` at `node_modules/next-intl/node_modules/@swc/core` would resolve `@swc/helpers` from the nested path if the nested `0.5.20` remains. If that nested entry is removed, Node resolution climbs to `node_modules/@swc/helpers` `0.5.15`, which does **not** satisfy `>=0.5.17`. Because the peer is optional, this is not a required-peer install failure; it is an optional-peer/unresolved-peer condition and may produce a warning or leave the peer unresolved.
+- **Remaining runtime uncertainty**: Static metadata cannot establish whether `next-intl`’s use of `@swc/core` actually invokes `@swc/helpers`, whether the root `0.5.15` is functionally compatible with `@swc/core@1.15.21`, or what npm’s actual install/resolution warning would be. The practical runtime effect of falling back to `0.5.15` remains unknown from static metadata alone.
+- **Files changed**: `specs/001-auth-session-starter/defect-log.md` — W1 Task 4 row updated to **IN PROGRESS; B01 BLOCKED PENDING CLEAN LOCKFILE RESOLUTION; @swc/helpers PEER OPTIONAL. NO DEPENDENCY CHANGES COMMITTED.** `specs/001-auth-session-starter/checkpoint-log.md` — appended this checkpoint only. No package/manifest/lockfile changes.
+- **Static checks**: `git diff --check` clean on the documentation diff; no matrix rows added or removed; C-14 remains open; A-03 unchanged; no finding marked closed, fixed, or verified.
+- **Automated checks deliberately not run**: no install, lockfile generation, audit, lint, tests, builds, type-checks, smoke tests, or application/package scripts; no registry archives fetched; no cache cleanup.
+- **Commit/push**: this checkpoint is part of the W1 Task 4 B01 peer-validation documentation commit; the final commit hash, branch, and push result are reported in that response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` must remain at their prior tips.
+- **Next**: Wait for the user’s decision on B01. Do not apply a package/lockfile change or start another batch.
