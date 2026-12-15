@@ -278,3 +278,11 @@ Each phase records a checkpoint entry after completion:
 - **Roadmap/checkpoint status**: W1 Task 4 remains **in progress, not complete**; C-14 remains **open**; A-03 remains **open/unverified**. No other dependency batch or roadmap stage started.
 - **Commit/push**: this checkpoint is part of the W1 Task 4 B01 implementation commit; the final commit hash, branch, and push result are reported in that response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` must remain at their prior tips.
 - **Next**: Wait for the user’s next instruction. Do not start another B01 batch, any CTO stage, W3 Task 5, or W3 Task 6.
+
+---
+
+## Correction — W1 Task 4 B01 Implementation Lockfile SHA (2026-12-15)
+
+- **Correction**: The generated/working `frontend/package-lock.json` SHA-256 is `a823af77e83a80b48ec8265eb27d5f5eb799af7d91b98d20be9996e2380e7593`. The committed blob SHA-256 is `711be4603c166b0a015c9b62619d3c08afdb6db6ed48ce03d812251495890ff4` because Git normalized line endings when committing. The working tree matches `HEAD`; the 24-entry delta and 146 insertions/82 deletions remain accurate. C-14 remains open; A-03 remains open/unverified. No package/lockfile content changed by this correction.
+- **Commit/push**: this correction is part of the W1 Task 4 B01 implementation documentation commit series; the final hash and push result are reported in the response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` remain at their prior tips.
+- **Next**: Wait for the user’s next instruction.
