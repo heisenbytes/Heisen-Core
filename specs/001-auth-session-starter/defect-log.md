@@ -270,7 +270,7 @@ The following findings are deferred/open and are not implemented by the Task 1 g
 | C-01 | Password-reset/email-change links built from request Origin/Referer/Host; no configurable base URL | Critical | Open/deferred |
 | C-02 | No refresh-token reuse-detection atomicity/revocation test; production returns 500 on reuse (login path) | High | Open/deferred |
 | C-03 | Refresh cookie path `/` instead of `/api/v1/auth/refresh` | High | Open/deferred; current `cookie-service.js` uses `/` |
-| C-04 | Password reset revokes refresh tokens but does not revoke access tokens; no logout-all/access-token epoch | High | Open/deferred |
+| C-04 | Logout returns 200 despite revocation failure; cookie cleared before confirmation | High | Open/deferred |
 | C-05 | Redis revocation-check failures can fail open because isTokenRevoked catches the Redis error and returns false | High | Open/deferred |
 | C-06 | User enumeration on registration; distinct responses/messages | High | Open/deferred; conditional |
 | C-07 | SMTP/email secrets in environment, no key rotation/secret management | High | Open/deferred |
@@ -297,6 +297,12 @@ The following findings are deferred/open and are not implemented by the Task 1 g
 | A-05 | Refresh cookie path `/` | Medium | Open; current `cookie-service.js` |
 
 Preserved with original IDs. No finding has been closed by this governance task.
+
+### Unnumbered source discrepancy — password-reset revocation gap (pending user review)
+
+| Item | Description | Provenance | Disposition |
+|---|---|---|---|
+| Password-reset revocation gap (no finding ID) | Password reset revokes refresh tokens but does not revoke access tokens; no logout-all/access-token epoch. | Current canonical C-04 row before Task 2F; not present in the original audit attachment `Heisen-Core-CTO-Review.md`; no identifiable original finding ID in the accessible audit or existing artifacts. | Explicitly labeled, unnumbered source discrepancy; not assigned to C-04 or any other finding; pending user review. |
 
 ---
 
@@ -481,7 +487,7 @@ Status legend: “Open/deferred” means not implemented and not closed. “Asse
 | C-01 | Password-reset/email-change links built from request Origin/Referer/Host; no configurable base URL | Confirmed / Critical | W2 Stage 1 (item 1) | Not implemented | CTO index; `backend/controllers/auth/password-reset.controller.js:14` uses `req.headers.origin \|\| req.headers.referer`; `backend/use-cases/auth/forgot-password.use-case.js:71-72` builds the reset URL | Open/deferred; auth change deferred; fixed base URL/allowlist and spoofed-header tests still required |
 | C-02 | No refresh-token reuse-detection atomicity/revocation test; production returns 500 on reuse (login path) | Confirmed / High | W2 Stage 1 (item 2) | Not implemented | CTO index; `backend/services/auth/token-service.js` reuse/revocation logic; index records the login-path 500 | Open/deferred; atomicity/lease/transaction and parallel-refresh/crash tests required |
 | C-03 | Refresh cookie path `/` instead of `/api/v1/auth/refresh` | Confirmed / High | W2 Stage 1 (item 2) | Not implemented | CTO index; `backend/services/auth/cookie-service.js` uses `/` | Open/deferred; scope change and cookie behavior tests required |
-| C-04 | Password reset revokes refresh tokens but does not revoke access tokens; no logout-all/access-token epoch | Confirmed / High | W2 Stage 1 (item 3) | Not implemented | CTO index; password reset use case; no access-token epoch/logout-all integration | Open/deferred; access-token revocation/epoch and logout-all tests required |
+| C-04 | Logout returns 200 despite revocation failure; controller clears cookie before revocation is confirmed | Confirmed / High | W2 Stage 1 (item 3) | Open / not started | Original audit attachment Heisen-Core-CTO-Review.md §J C-04 and Phase 0 report; `backend/use-cases/auth/logout.use-case.js` swallows errors and returns 200; `backend/controllers/auth/logout.controller.js` clears the cookie before revocation is confirmed; not runtime-tested or verified | Open/deferred; logout may be reported as successful without confirmed revocation, and the client cookie may be cleared before revocation succeeds; implementation and tests required |
 | C-05 | Redis revocation-check failures can fail open because isTokenRevoked catches the Redis error and returns false | Confirmed / High | W2 Stage 1 (item 3) | Open / not started | backend/services/auth/token-service.js:221-229 catches the Redis error in isTokenRevoked and returns false with a "Graceful fallback" comment; Redis-outage verification not run | Open/deferred; not runtime-tested or verified; revoked-token checks may be bypassed during Redis failures unless a safe fail-closed or durable fallback is implemented |
 | C-06 | User enumeration on registration; distinct responses/messages | Confirmed / High (conditional) | W2 Stage 1 (item 4) | Not implemented | CTO index; registration response/error paths | Open/deferred; conditional; uniform responses and enumeration tests required |
 | C-07 | SMTP/email secrets in environment, no key rotation/secret management | Confirmed / High | W2 Stage 1 (item 4) | Not implemented | CTO index; SMTP/email configuration | Open/deferred; secret rotation/management and rotation tests required |
