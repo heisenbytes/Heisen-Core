@@ -230,3 +230,11 @@ Each phase records a checkpoint entry after completion:
 - **Automated checks deliberately not run**: no `npm audit`, lint, ESLint, frontend/backend tests, builds, type-checks, smoke tests, application/package scripts, repository installs/updates/removals, or lifecycle scripts. The scratch reproduction was lockfile-only with no `node_modules` and no global cache changes. No broad cleanup was run.
 - **Commit/push**: this checkpoint is part of the W1 Task 4 B01 lockfile-delta investigation documentation commit; the final commit hash, branch, and push result are reported in that response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` must remain at their prior tips.
 - **Next**: Wait for the user’s decision on B01. Do not apply a package/lockfile change, start another B01 batch, or begin any CTO stage or W3 task.
+
+---
+
+## Correction — W1 Task 4 B01 Lockfile-Delta Investigation (2026-12-15)
+
+- **Correction**: The B01 lockfile delta contains **eight** `@next/swc-*` platform entries, not ten. The 24-entry total remains correct. The prior checkpoint entry’s “ten” wording was a count error; this correction supersedes it for accuracy. No package/lockfile changes; C-14 remains open; A-03 remains open/unverified.
+- **Commit/push**: this correction is part of the W1 Task 4 B01 lockfile-delta investigation documentation commit series; the final hash and push result are reported in the response. Do not amend or rewrite prior commits; do not force-push. `main` and `backup/wip-20260401-145039` remain at their prior tips.
+- **Next**: Wait for the user’s decision on B01.
