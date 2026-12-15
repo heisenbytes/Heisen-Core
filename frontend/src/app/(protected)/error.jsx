@@ -6,14 +6,11 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { AlertCircle, RefreshCw, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { isDevelopment } from "@/lib/environment";
 
 export default function AppError({ error, reset }) {
   const t = useTranslations("errors");
   useEffect(() => {
-    if (isDevelopment) {
-      console.error("App error:", error);
-    }
+    console.error("App error:", error);
   }, [error]);
 
   const isDev = process.env.NODE_ENV === "development";

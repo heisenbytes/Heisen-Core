@@ -4,7 +4,6 @@
 import { useEffect } from "react";
 import ErrorFallback from "@/components/shared/error-fallback";
 import { NextIntlClientProvider } from "next-intl";
-import { isDevelopment } from "@/lib/environment";
 
 /**
  * Next.js Global Error Handler
@@ -13,9 +12,7 @@ import { isDevelopment } from "@/lib/environment";
  */
 export default function GlobalError({ error, reset }) {
   useEffect(() => {
-    if (isDevelopment) {
-      console.error("Global error:", error);
-    }
+    console.error("Global error:", error);
   }, [error]);
 
   // Inline fallback messages since global-error cannot access NextIntlClientProvider context

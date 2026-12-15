@@ -57,7 +57,11 @@ export const apiResponseManager = (
   }
 
   if (errorCode) {
-    response.errorCode = errorCode;
+    response.errorCode = errorCode
+      ? errorCode
+      : res?.statusMessage
+        ? res?.statusMessage
+        : null;
   }
 
   // Send the response

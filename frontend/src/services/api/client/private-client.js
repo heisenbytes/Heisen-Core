@@ -82,15 +82,16 @@ class PrivateClient extends BaseClient {
     // PATH 2: Expired token — attempt refresh via queue
     if (this.shouldRetryWithRefresh(error, originalRequest)) {
       try {
-        const refreshResult = await refreshQueue.handleTokenRefresh({
+        await refreshQueue.handleTokenRefresh({
           config: originalRequest,
           instance: this.instance,
           error: error,
         });
 
         // After successful refresh, re-inject the new access token
-        // The queue returns the new token directly from the service response
-        const newToken = refreshResult?.accessToken;
+        // (the refresh thunk/service will have updated Redux state)
+        const state = StoreAccessor.getState();
+        const newToken = state?.auth?.accessToken;
         if (newToken) {
           originalRequest.headers.Authorization = `Bearer ${newToken}`;
         }

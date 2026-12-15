@@ -43,6 +43,7 @@ const UserSchema = new Schema(
       minlength: [8, "Password must be at least 8 characters long."],
       select: false, // Never return password in queries by default
     },
+
     // Enhanced security fields for login system
     lastLogin: {
       type: Date,

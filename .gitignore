@@ -39,7 +39,6 @@ next-env.d.ts
 # Local AI/Windsurf/Speckit tool artifacts (not for repo)
 .agent/
 .agents/
-.qwen/
 .claude/
 .cursor/
 .opencode/
@@ -58,6 +57,41 @@ frontend/.env.production
 backend/.env
 backend/.env.test
 
-
-# --- History files ---- #
+# HeisenCore sync safety exclusions
+.qwen/
 .history
+**/node_modules/
+**/.next/
+**/dist/
+**/build/
+**/coverage/
+**/.vite/
+**/.turbo/
+**/.cache/
+**/__pycache__/
+**/.venv/
+**/venv/
+**/vendor/
+**/target/
+**/out/
+**/playwright-report/
+**/test-results/
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+**/id_rsa*
+**/id_ed25519*
+**/service-account*.json
+**/firebase-adminsdk*.json
+**/credentials*.json
+**/secrets*.json

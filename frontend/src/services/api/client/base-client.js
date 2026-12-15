@@ -7,17 +7,18 @@ import {
   ERROR_MESSAGES,
 } from "@/lib/config/api-config";
 import storeAccessor from "@/store/store-accessor";
-import { clearCredentials, setSessionExpired, setAccessToken } from "@/store/slices/auth/auth-slice";
+import { clearCredentials, setSessionExpired, updateAccessToken } from "@/store/slices/auth/auth-slice";
 import { NotificationService } from "@/lib/notifications/notify";
 import { normalizeError } from "@/lib/utils/error-utils";
+import { translateInterceptor } from "@/lib/i18n/api-error-translator";
 
 let isRefreshing = false;
 let failedQueue = [];
 
 const processQueue = (error, token = null) => {
-  failedQueue.forEach((prom) => {
-    if (error) prom.reject(error);
-    else prom.resolve(token);
+  failedQueue.forEach(({ resolve, reject }) => {
+    if (error) reject(error);
+    else resolve(token);
   });
   failedQueue = [];
 };
@@ -25,11 +26,9 @@ const processQueue = (error, token = null) => {
 class BaseClient {
   constructor(baseURL = API_CONFIG.FULL_BASE_URL) {
     this.instance = axios.create({
-      baseURL,
+      baseURL, // Now uses: http://localhost:3001/api/v1
       timeout: API_CONFIG.TIMEOUT,
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: API_CONFIG.HEADERS,
       withCredentials: true,
     });
 
@@ -124,17 +123,15 @@ class BaseClient {
 
     const originalRequest = error.config;
 
-    // Handle 401 TOKEN_EXPIRED with refresh
     if (
       error.response?.status === 401 &&
       error.response?.data?.errorCode === "TOKEN_EXPIRED"
     ) {
-      // Already retried - logout and reject
       if (originalRequest._retry) {
         storeAccessor.dispatch(clearCredentials());
         storeAccessor.dispatch(setSessionExpired(true));
 
-        NotificationService.warn("sessionExpired", {
+        NotificationService.warn(translateInterceptor("sessionExpired"), {
           id: "session-expired",
         });
 
@@ -143,7 +140,6 @@ class BaseClient {
 
       originalRequest._retry = true;
 
-      // Queue concurrent requests
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
@@ -160,11 +156,12 @@ class BaseClient {
       isRefreshing = true;
 
       return new Promise((resolve, reject) => {
+        // Plain axios instance for refresh to avoid interceptor loop
         axios
           .post(`${API_CONFIG.FULL_BASE_URL}/auth/refresh`, {}, { withCredentials: true })
           .then((res) => {
             const newAccessToken = res.data?.data?.accessToken;
-            storeAccessor.dispatch(setAccessToken(newAccessToken));
+            storeAccessor.dispatch(updateAccessToken(newAccessToken));
 
             isRefreshing = false;
             processQueue(null, newAccessToken);
@@ -173,13 +170,12 @@ class BaseClient {
             resolve(this.instance(originalRequest));
           })
           .catch((err) => {
+            storeAccessor.dispatch(clearCredentials());
+            storeAccessor.dispatch(setSessionExpired(true));
             isRefreshing = false;
             processQueue(err, null);
 
-            storeAccessor.dispatch(clearCredentials());
-            storeAccessor.dispatch(setSessionExpired(true));
-
-            NotificationService.warn("sessionExpired", {
+            NotificationService.warn(translateInterceptor("sessionExpired"), {
               id: "session-expired",
             });
 
@@ -188,32 +184,47 @@ class BaseClient {
       });
     }
 
-    // Handle other HTTP errors
     if (!error.response) {
       error.isGlobalError = true;
-      NotificationService.error("networkError", {
+      NotificationService.error(translateInterceptor("networkError"), {
         id: "global-network",
       });
     } else {
-      const status = error.response.status;
-      const errorCode = error.response?.data?.errorCode;
+      if (error.response.status === 403) {
+        const errorCode = error.response?.data?.errorCode;
+        if (errorCode !== "ACCOUNT_NOT_VERIFIED") {
+          error.isGlobalError = true;
+          NotificationService.error(translateInterceptor("forbidden"), {
+            id: "global-403",
+          });
+        }
+      }
+      if (error.response.status === 429) {
+        error.isGlobalError = true;
+        const retryAfter = error.response.headers["retry-after"];
+        let waitMessage = translateInterceptor("rateLimited");
 
-      if (status === 403 && errorCode !== "ACCOUNT_NOT_VERIFIED") {
+        if (retryAfter) {
+          const seconds = parseInt(retryAfter, 10);
+          if (!isNaN(seconds)) {
+            const minutes = Math.ceil(seconds / 60);
+            waitMessage = minutes > 1
+              ? translateInterceptor("rateLimitedMinutes", { minutes })
+              : translateInterceptor("rateLimitedSeconds", { seconds });
+          }
+        }
+
+        NotificationService.warn(waitMessage, { id: "global-429" });
+      }
+      if (error.response.status === 500) {
         error.isGlobalError = true;
-        NotificationService.error("forbidden", {
-          id: "global-403",
-        });
-      } else if (status === 429) {
-        error.isGlobalError = true;
-        NotificationService.warn("rateLimited", { id: "global-429" });
-      } else if (status === 500) {
-        error.isGlobalError = true;
-        NotificationService.error("serverError", {
+        NotificationService.error(translateInterceptor("serverError"), {
           id: "global-500",
         });
-      } else if ([502, 503, 504].includes(status)) {
+      }
+      if ([502, 503, 504].includes(error.response.status)) {
         error.isGlobalError = true;
-        NotificationService.error("serviceUnavailable", {
+        NotificationService.error(translateInterceptor("serviceUnavailable"), {
           id: "global-5xx",
         });
       }
