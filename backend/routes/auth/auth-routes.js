@@ -37,6 +37,8 @@ import {
   resend2faLimiter,
 } from "../../middleware/security/rate-limiters.js";
 import { authTokenMiddleware } from "../../middleware/auth/authTokenMiddleware.js";
+import { authorizeSelf } from "../../middleware/auth/authorize.js";
+import { AUTH_ACTIONS } from "../../middleware/auth/authorization-policy.js";
 
 const router = express.Router();
 
@@ -74,7 +76,12 @@ router
   .post(registerLimiter, registerValidationRules, handleValidationErrors, handleRegister);
 
 router.route("/logout").post(logoutLimiter, handleLogout);
-router.route("/logout-all").post(logoutLimiter, authTokenMiddleware, handleLogoutAll);
+router.route("/logout-all").post(
+  logoutLimiter,
+  authTokenMiddleware,
+  authorizeSelf(AUTH_ACTIONS.AUTH_LOGOUT_ALL),
+  handleLogoutAll
+);
 router.route("/refresh").post(refreshLimiter, handleRefreshToken);
 
 router
