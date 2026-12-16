@@ -31,7 +31,7 @@ describe("Cookie Configuration (cookie-service.js)", () => {
     const options = args[2];
     expect(options.httpOnly).toBe(true);
     expect(options.sameSite).toBe("Lax");
-    expect(options.path).toBe("/");
+    expect(options.path).toBe("/api/v1/auth");
   });
 
   // D2
@@ -73,8 +73,21 @@ describe("Cookie Configuration (cookie-service.js)", () => {
     expect(args[1]).toBe("");
 
     const options = args[2];
-    expect(options.path).toBe("/");
+    expect(options.path).toBe("/api/v1/auth");
     expect(options.maxAge).toBe(0);
+  });
+
+  // D6
+  it("refresh set and clear share the /api/v1/auth path", () => {
+    setRefreshTokenCookie(mockRes, "test-token", false);
+    const setOptions = mockRes.cookie.mock.calls[0][2];
+
+    mockRes.cookie.mockClear();
+    clearCookie(mockRes, "refresh_token");
+    const clearOptions = mockRes.cookie.mock.calls[0][2];
+
+    expect(setOptions.path).toBe("/api/v1/auth");
+    expect(clearOptions.path).toBe("/api/v1/auth");
   });
 
   // D5
@@ -109,7 +122,7 @@ describe("setRefreshTokenCookie", () => {
       expect.objectContaining({
         httpOnly: true,
         sameSite: "Lax",
-        path: "/",
+        path: "/api/v1/auth",
       })
     );
 
@@ -173,4 +186,3 @@ describe("setRefreshTokenCookie", () => {
     expect(options.domain).toBeUndefined();
   });
 });
-

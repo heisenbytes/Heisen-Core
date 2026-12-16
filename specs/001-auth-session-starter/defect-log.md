@@ -294,7 +294,7 @@ The following findings are deferred/open and are not implemented by the Task 1 g
 | A-02 | 2FA login integration returns 500 instead of 200; SMTP credentials rejected | Medium | Open/test isolation |
 | A-03 | Frontend lint crashes in eslint-config-next flat config | Medium | Open/unverified; configuration implemented |
 | A-04 | Frontend tests unexecutable: no runner/devDeps/test script | Medium | Open/tooling |
-| A-05 | Refresh cookie path `/` | Medium | Open; current `cookie-service.js` |
+| A-05 | Refresh cookie path `/` | Medium | Open; `/api/v1/auth` implemented in `cookie-service.js`; exact `/api/v1/auth/refresh` not safe for logout; focused tests added but not run; pending W3 verification |
 
 Preserved with original IDs. No finding has been closed by this governance task.
 
@@ -575,7 +575,7 @@ Status legend: “Open/deferred” means not implemented and not closed. “Asse
 | A-02 | 2FA login integration returns 500 instead of 200; SMTP credentials rejected | Confirmed / Medium (Open/test isolation) | W3 Task 6 (final gate/test isolation) | Not implemented; not re-run in this documentation follow-up | CTO index; 2FA integration test/SMTP failure; final gate required | Open/test isolation; exact root cause unresolved; do not change production email/auth semantics without approval |
 | A-03 | Frontend lint crashes in eslint-config-next flat config | Confirmed / Medium (Open/tooling) | W1 Task 3 (configuration) + W3 Task 6 (lint execution/verification) | Configuration implemented; lint execution deferred | CTO index; direct React Hooks 6.1.1 duplicate config removed; Next-bundled React Hooks 5.2.0 remains via next/core-web-vitals; lint script targets frontend/src | Open/unverified; W1 Task 3 configuration implemented and statically reviewed; W3 Task 6 must execute/verify lint; no runtime confirmation |
 | A-04 | Frontend tests unexecutable: no runner/devDeps/test script | Confirmed / Medium (Open/tooling) | W3 Task 5 (test-infrastructure preparation) + W3 Task 6 (test execution) | Not implemented | CTO index; no runner binaries/test script; `vitest.config.js` and 32 test files exist | Open/tooling; W3 Task 5 must prepare the suite without weakening assertions; W3 Task 6 must execute/verify |
-| A-05 | Refresh cookie path `/` | Confirmed / Medium (Open; current `cookie-service.js`) | W2 Stage 1 (item 7; refresh-cookie path; distinct from C-03 tokenVersion enforcement) | Not implemented | CTO index; `backend/services/auth/cookie-service.js` path `/` | Open/deferred; cookie-path remediation and behavior tests required; distinct from C-03 tokenVersion enforcement |
+| A-05 | Refresh cookie path `/` | Confirmed / Medium (implemented; `cookie-service.js` path `/api/v1/auth`) | W2 Stage 1 (item 7; refresh-cookie path; distinct from C-03 tokenVersion enforcement) | Cookie path changed to `/api/v1/auth`; set/clear centralized; focused tests added but not run | CTO index; `backend/services/auth/cookie-service.js`; `backend/app.js` mount `/api/v1/auth`; refresh/logout/logout-all routes; frontend API paths | Open/pending W3; exact `/api/v1/auth/refresh` would omit the logout cookie, so `/api/v1/auth` is the narrowest common prefix; residual scope includes `/api/v1/auth/*`; tests unrun; distinct from C-03 tokenVersion enforcement |
 
 Coverage: C-01–C-23 and A-01–A-05 are all represented. No finding is closed. C-11 is restored to the logout-all/tokenVersion finding, primarily W2 Stage 2 item 3, with W2 Stage 1 item 2 cross-reference only. C-12 is primarily W2 Stage 2 item 8, not W1 Task 4. C-23 is informational — open policy/scope decision, primarily W2 Stage 2 item 1. C-14 is the only confirmed finding whose remediation is primarily assigned to W1 Task 4. C-13, C-16, C-17, C-18, and C-20 are explicitly pending. A-03 is W1 Task 3 configuration plus W3 Task 6 lint execution/verification; A-04 is W3 Task 5 test-infrastructure preparation plus W3 Task 6 test execution. C-21 is explicitly unresolved and not conflated with A-02. Stage definitions are user-approved; C-21 identity/mapping remains the one unresolved assignment. A-02 remains separate.
 
@@ -650,3 +650,28 @@ No finding is closed. C-14 remains open. B01–B05 remediation is complete for p
 - `git diff --check` clean. No prohibited commands were run. Static inspection covered the CTO attachment, `backend/index.js`, `backend/config/redis.js`, `backend/config/connect-db.js`, `backend/controllers/health/health.controller.js`, `backend/package.json`, and the CI/container absence checks.
 - Push-trigger inspection: there is no `.github/workflows` or CI configuration in the repository, so pushing to `001-auth-session-starter` does not automatically execute a GitHub Actions job. If a workflow is added later, its jobs/triggers must be re-inspected before pushing; no workflow was suppressed, bypassed, or manually dispatched.
 - This section is part of the atomic C-15 documentation/commit; the final commit hash, push result, final HEAD, and worktree status are reported in the checkpoint log/response. Preserve the C-06/C-07 erratum and all historical entries; do not amend prior commits.
+
+---
+
+## 10. A-05 refresh-cookie path remediation (2026-12-16)
+
+### Evidence reviewed
+
+- A-05 row 297/matrix row 578 recorded the current `cookie-service.js` path as `/` and identified `/api/v1/auth/refresh` as the intended scope. The old comment claimed the browser only sends the refresh cookie when calling the refresh endpoint, but the logout and logout-all routes also consume `req.cookies.refresh_token`.
+- `backend/app.js:96` mounts `authRoutes` at `/api/v1/auth`. `backend/routes/auth/auth-routes.js:76-78` defines `/logout`, `/logout-all`, and `/refresh` under that mount.
+- Cookie set/clear sites: login and verify-2fa call `setRefreshTokenCookie`; refresh calls `clearCookie` on failure and `setRefreshTokenCookie` on rotation; logout and logout-all call `clearCookie` after successful revocation. All four routes are under `/api/v1/auth`.
+- Frontend paths: `frontend/src/lib/config/api-config.js` defaults to `http://localhost:4000/api/v1`; axios uses `withCredentials: true`; `auth-bootstrap.jsx` calls `${BASE_URL}/auth/refresh` with `credentials: "include"`; `useUserProfile.js` calls `${BASE_URL}/auth/logout` with `credentials: "include"`. `frontend/next.config.mjs` rewrites `/api/:path*` to `${apiUrl}/api/:path*`, preserving the `/api/v1/auth` prefix.
+- Exact `/api/v1/auth/refresh` would be sent only to refresh; it would not be sent to `/api/v1/auth/logout` or `/api/v1/auth/logout-all`, breaking the existing logout cookie-dependent flows. `/api/v1/auth` is the narrowest common route prefix that preserves both required flows.
+
+### Repository change
+
+- `backend/services/auth/cookie-service.js`: added `AUTH_COOKIE_PATH = "/api/v1/auth"` and `buildAuthCookieOptions()`. `AUTH_COOKIE_DEFAULTS`, `clearCookie`, and `setRefreshTokenCookie` now use the shared path and security attributes (`httpOnly`, `Secure` by environment, `SameSite=Lax`, optional `COOKIE_DOMAIN`). `setRefreshTokenCookie` still omits `maxAge` for session cookies and uses the 30-day persistent value when `rememberMe` is true; `setCookie` retains its 7-day default. No cookie attribute was weakened and no endpoint/logout semantics changed.
+- Tests: `backend/__tests__/unit/cookie-service.test.js` now expects `/api/v1/auth` for `setCookie`, `clearCookie`, and `setRefreshTokenCookie`, and adds D6 proving refresh set and clear share the path. `backend/__tests__/integration/auth-logout.test.js` D4 updates the cookie-jar lookup to `/api/v1/auth`; new D6 exercises login-set → agent refresh → agent logout and verifies set/refresh/clear paths, security attributes, and that the jar scopes the cookie away from `/api/v1/health`.
+- No C-04 or other finding status/semantics changed. No duplicate bearer-token cookies, endpoint redesigns, or broad authentication changes.
+
+### Status, tests, and limits
+
+- A-05 remains **Open/pending W3 verification**. The implemented compatible scope is `/api/v1/auth`, not the exact `/api/v1/auth/refresh`; residual scope includes all `/api/v1/auth/*` routes. The exact refresh-only path is not safely usable while logout/logout-all depend on the refresh cookie.
+- Focused tests were added/updated but **not executed**. No tests, lint/ESLint, builds, type-checks, smoke tests, audits, npm commands, or package/application scripts were run. No dependencies were added.
+- `git diff --check` clean. Push-trigger inspection: no `.github/workflows` or CI configuration exists, so pushing to `001-auth-session-starter` does not automatically execute a GitHub Actions job; no manual dispatch or workflow suppression/bypass.
+- This section is part of the atomic A-05 commit; the final commit hash, push result, final HEAD, and worktree status are reported in the checkpoint log/response. Preserve historical entries and do not amend prior commits.

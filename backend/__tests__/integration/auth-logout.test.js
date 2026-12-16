@@ -69,6 +69,31 @@ describe("Suite D — Logout Tests", () => {
     }
   });
 
+  it("D6: refresh cookie uses /api/v1/auth and clears on logout", async () => {
+    const { agent, loginRes } = await registerVerifyAndLogin(app, emailService);
+
+    const setCookie = loginRes.headers["set-cookie"].find((c) => c.startsWith("refresh_token="));
+    expect(setCookie).toBeDefined();
+    expect(setCookie).toMatch(/Path=\/api\/v1\/auth/);
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Lax/i);
+
+    // The cookie jar should scope the cookie to the auth prefix, not unrelated paths.
+    expect(agent.jar.getCookie("refresh_token", { path: "/api/v1/auth" })).toBeTruthy();
+    expect(agent.jar.getCookie("refresh_token", { path: "/api/v1/health" })).toBeUndefined();
+
+    const refreshRes = await agent.post("/api/v1/auth/refresh");
+    expect(refreshRes.status).toBe(200);
+    const refreshedCookie = refreshRes.headers["set-cookie"].find((c) => c.startsWith("refresh_token="));
+    expect(refreshedCookie).toMatch(/Path=\/api\/v1\/auth/);
+
+    const logoutRes = await agent.post("/api/v1/auth/logout");
+    expect(logoutRes.status === 200 || logoutRes.status === 204).toBe(true);
+    const clearCookie = logoutRes.headers["set-cookie"].find((c) => c.startsWith("refresh_token="));
+    expect(clearCookie).toMatch(/Path=\/api\/v1\/auth/);
+    expect(clearCookie).toMatch(/Max-Age=0|Expires=/i);
+  });
+
   it("D2: Logout without session returns 204", async () => {
     // 204 No Content is intentional behavior.
     // The server treats "already logged out" as a successful no-op.
@@ -110,7 +135,7 @@ describe("Suite D — Logout Tests", () => {
       expect(res.body.success).toBe(false);
       expect(res.body.errorCode).toBe("LOGOUT_REVOCATION_FAILED");
       expect(res.headers["set-cookie"]).toBeUndefined();
-      expect(agent.jar.getCookie("refresh_token", { path: "/" })).toBeTruthy();
+      expect(agent.jar.getCookie("refresh_token", { path: "/api/v1/auth" })).toBeTruthy();
     } finally {
       spy.mockRestore();
     }
