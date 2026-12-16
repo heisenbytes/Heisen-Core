@@ -5,6 +5,7 @@ import app from "../../app.js";
 import emailService from "../../services/email/email.service.js";
 import * as cloudinaryModule from "../../services/cloudinaryService.js";
 import RefreshToken from "../../model/RefreshToken.js";
+import redis from "../../config/redis.js";
 import { registerVerifyAndLogin } from "./helpers.js";
 
 // vi.mock() is hoisted — runs before all imports are bound
@@ -89,5 +90,48 @@ describe("Suite D — Logout Tests", () => {
     // Assert: second returns 200 or 401, NOT 500
     expect([200, 204, 401]).toContain(res.status);
     expect(res.status).not.toBe(500);
+  });
+
+  const refreshCookie = (res) =>
+    res.headers["set-cookie"].find((cookie) => cookie.startsWith("refresh_token="))?.split(";")[0];
+
+  it("D4: Logout returns 503 and leaves the cookie when refresh revocation fails", async () => {
+    const { agent, loginRes } = await registerVerifyAndLogin(app, emailService);
+    const cookie = refreshCookie(loginRes);
+    expect(cookie).toBeTruthy();
+
+    const spy = vi.spyOn(RefreshToken, "findOneAndUpdate")
+      .mockRejectedValue(new Error("database unavailable"));
+
+    try {
+      const res = await agent.post("/api/v1/auth/logout");
+
+      expect(res.status).toBe(503);
+      expect(res.body.success).toBe(false);
+      expect(res.body.errorCode).toBe("LOGOUT_REVOCATION_FAILED");
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(agent.jar.getCookie("refresh_token", { path: "/" })).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("D5: Protected request fails closed when the Redis revocation check fails", async () => {
+    const { accessToken } = await registerVerifyAndLogin(app, emailService);
+
+    const spy = vi.spyOn(redis, "get")
+      .mockRejectedValue(new Error("Redis unavailable"));
+
+    try {
+      const res = await request(app)
+        .get("/api/v1/user/me")
+        .set("Authorization", `Bearer ${accessToken}`);
+
+      expect(res.status).toBe(503);
+      expect(res.body.success).toBe(false);
+      expect(res.body.errorCode).toBe("AUTH_REVOCATION_CHECK_UNAVAILABLE");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

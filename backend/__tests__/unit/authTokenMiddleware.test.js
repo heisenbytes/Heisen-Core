@@ -362,4 +362,45 @@ describe("authTokenMiddleware", () => {
           expect(User.findById).not.toHaveBeenCalled();
           expect(next).not.toHaveBeenCalled();
         });
+
+        it("Case 19: Redis revocation-check failure — fails closed with 503", async () => {
+          const token = mintValidAccessToken({ tokenVersion: 1 });
+          isTokenRevoked.mockRejectedValueOnce(new Error("Redis unavailable"));
+          const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+          const res = {};
+          const next = vi.fn();
+
+          await authTokenMiddleware(req, res, next);
+
+          expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+            statusCode: 503,
+            errorCode: "AUTH_REVOCATION_CHECK_UNAVAILABLE"
+          }));
+          expect(next).not.toHaveBeenCalled();
+        });
+
+        it("Case 20: Access token without JTI — rejected rather than bypassing revocation", async () => {
+          const token = mintToken(
+            {
+              UserInfo: {
+                userId: "507f1f77bcf86cd799439011",
+                email: "test@example.com",
+                type: "access",
+                tokenVersion: 1,
+              },
+            },
+            { expiresIn: "15m" }
+          );
+          const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+          const res = {};
+          const next = vi.fn();
+
+          await authTokenMiddleware(req, res, next);
+
+          expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+            errorCode: "TOKEN_INVALID"
+          }));
+          expect(User.findById).not.toHaveBeenCalled();
+          expect(next).not.toHaveBeenCalled();
+        });
         });

@@ -454,11 +454,10 @@ describe("JWT Management (token-service.js)", () => {
       expect(result).toBe(true);
     });
 
-    it("returns false if redis fails", async () => {
+    it("rejects if redis fails so callers fail closed", async () => {
       redis.get.mockRejectedValueOnce(new Error("Redis error"));
-      const result = await isTokenRevoked("test-jti");
-      expect(result).toBe(false);
-      expect(logger.warn).toHaveBeenCalled();
+      await expect(isTokenRevoked("test-jti")).rejects.toThrow("Redis error");
+      expect(logger.error).toHaveBeenCalled();
     });
   });
 

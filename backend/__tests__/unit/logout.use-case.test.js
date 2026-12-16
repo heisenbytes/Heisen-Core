@@ -38,6 +38,58 @@ describe("logoutUseCase", () => {
       expect(RefreshToken.findOneAndUpdate).not.toHaveBeenCalled();
       expect(safeVerifyOrDecode).not.toHaveBeenCalled();
     });
+
+    it("should blacklist an access token when no refresh cookie is present", async () => {
+      const mockDecodedAccess = {
+        jti: "jti-123",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        UserInfo: { userId: "user123" }
+      };
+
+      safeVerifyOrDecode.mockReturnValue(mockDecodedAccess);
+      revokeByJti.mockResolvedValue(undefined);
+
+      const result = await logoutUseCase({
+        refreshToken: null,
+        accessToken: "access-token-123",
+      });
+
+      expect(result).toEqual({
+        success: true,
+        statusCode: 204,
+        message: "No active session.",
+      });
+      expect(safeVerifyOrDecode).toHaveBeenCalled();
+      expect(revokeByJti).toHaveBeenCalledWith("jti-123", mockDecodedAccess.exp);
+    });
+
+    it("should fail closed when access token blacklisting fails without a refresh cookie", async () => {
+      const mockDecodedAccess = {
+        jti: "jti-123",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        UserInfo: { userId: "user123" }
+      };
+      const redisError = new Error("Redis connection failed");
+
+      safeVerifyOrDecode.mockReturnValue(mockDecodedAccess);
+      revokeByJti.mockRejectedValue(redisError);
+
+      const result = await logoutUseCase({
+        refreshToken: null,
+        accessToken: "access-token-123",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 503,
+        message: "Logout could not be completed. Please try again.",
+        errorCode: "LOGOUT_REVOCATION_FAILED",
+      });
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: redisError },
+        "Logout use-case error"
+      );
+    });
   });
 
   describe("Refresh token revocation", () => {
@@ -74,8 +126,9 @@ describe("logoutUseCase", () => {
       );
     });
 
-    it("should still return success when refresh token not found in database", async () => {
+    it("should reject when refresh token is not found in database", async () => {
       RefreshToken.findOneAndUpdate.mockResolvedValue(null);
+      RefreshToken.findOne.mockResolvedValue(null);
       hashToken.mockReturnValue("hashed-token");
       safeVerifyOrDecode.mockResolvedValue(null); // No access token provided
 
@@ -85,9 +138,10 @@ describe("logoutUseCase", () => {
       });
 
       expect(result).toEqual({
-        success: true,
-        statusCode: 200,
-        message: "Logged out successfully.",
+        success: false,
+        statusCode: 401,
+        message: "Invalid or expired session.",
+        errorCode: "REFRESH_TOKEN_INVALID",
       });
 
       expect(hashToken).toHaveBeenCalledWith("non-existent-token");
@@ -95,7 +149,25 @@ describe("logoutUseCase", () => {
         { token: "hashed-token", isRevoked: false },
         { isRevoked: true }
       );
+      expect(RefreshToken.findOne).toHaveBeenCalledWith({ token: "hashed-token" });
       expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it("should reject when refresh token lookup fails", async () => {
+      RefreshToken.findOneAndUpdate.mockRejectedValue(new Error("database unavailable"));
+
+      const result = await logoutUseCase({
+        refreshToken: "refresh-token-123",
+        accessToken: null,
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 503,
+        message: "Logout could not be completed. Please try again.",
+        errorCode: "LOGOUT_REVOCATION_FAILED",
+      });
+      expect(logger.error).toHaveBeenCalled();
     });
   });
 
@@ -136,7 +208,7 @@ describe("logoutUseCase", () => {
       expect(revokeByJti).toHaveBeenCalledWith("jti-123", mockDecodedAccess.exp);
     });
 
-    it("should handle Redis error during access token blacklisting gracefully", async () => {
+    it("should fail closed when access token blacklisting fails in Redis", async () => {
       const mockTokenDoc = { user: "user123" };
       const mockDecodedAccess = {
         jti: "jti-123",
@@ -156,15 +228,69 @@ describe("logoutUseCase", () => {
       });
 
       expect(result).toEqual({
+        success: false,
+        statusCode: 503,
+        message: "Logout could not be completed. Please try again.",
+        errorCode: "LOGOUT_REVOCATION_FAILED",
+      });
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: redisError },
+        "Logout use-case error"
+      );
+    });
+
+    it("should succeed when the refresh token is already revoked and access blacklisting succeeds", async () => {
+      const mockDecodedAccess = {
+        jti: "jti-123",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        UserInfo: { userId: "user123" }
+      };
+
+      RefreshToken.findOneAndUpdate.mockResolvedValue(null);
+      RefreshToken.findOne.mockResolvedValue({ isRevoked: true, user: "user123" });
+      hashToken.mockReturnValue("hashed-token");
+      safeVerifyOrDecode.mockReturnValue(mockDecodedAccess);
+      revokeByJti.mockResolvedValue(undefined);
+
+      const result = await logoutUseCase({
+        refreshToken: "refresh-token-123",
+        accessToken: "access-token-123",
+      });
+
+      expect(result).toEqual({
         success: true,
         statusCode: 200,
         message: "Logged out successfully.",
       });
+      expect(revokeByJti).toHaveBeenCalledWith("jti-123", mockDecodedAccess.exp);
+    });
 
-      expect(logger.warn).toHaveBeenCalledWith(
-        { err: redisError, jti: "jti-123" },
-        "Redis unavailable for blacklisting access token"
-      );
+    it("should fail closed when the refresh token is already revoked but access blacklisting fails", async () => {
+      const mockDecodedAccess = {
+        jti: "jti-123",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        UserInfo: { userId: "user123" }
+      };
+      const redisError = new Error("Redis connection failed");
+
+      RefreshToken.findOneAndUpdate.mockResolvedValue(null);
+      RefreshToken.findOne.mockResolvedValue({ isRevoked: true, user: "user123" });
+      hashToken.mockReturnValue("hashed-token");
+      safeVerifyOrDecode.mockReturnValue(mockDecodedAccess);
+      revokeByJti.mockRejectedValue(redisError);
+
+      const result = await logoutUseCase({
+        refreshToken: "refresh-token-123",
+        accessToken: "access-token-123",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 503,
+        message: "Logout could not be completed. Please try again.",
+        errorCode: "LOGOUT_REVOCATION_FAILED",
+      });
+      expect(logger.error).toHaveBeenCalled();
     });
 
     it("should not blacklist expired access token", async () => {
@@ -255,7 +381,7 @@ describe("logoutUseCase", () => {
   });
 
   describe("Error handling", () => {
-    it("should always return success even when unexpected errors occur", async () => {
+    it("should fail closed when an unexpected error occurs", async () => {
       const unexpectedError = new Error("Unexpected database error");
       RefreshToken.findOneAndUpdate.mockRejectedValue(unexpectedError);
 
@@ -265,9 +391,10 @@ describe("logoutUseCase", () => {
       });
 
       expect(result).toEqual({
-        success: true,
-        statusCode: 200,
-        message: "Logged out successfully.",
+        success: false,
+        statusCode: 503,
+        message: "Logout could not be completed. Please try again.",
+        errorCode: "LOGOUT_REVOCATION_FAILED",
       });
 
       expect(logger.error).toHaveBeenCalledWith(

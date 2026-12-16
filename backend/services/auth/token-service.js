@@ -371,8 +371,9 @@ export const isTokenRevoked = async (jti) => {
     const result = await redis.get(`blacklist:${jti}`);
     return result === "1";
   } catch (error) {
-    logger.warn({ err: error }, "Redis blacklist check unavailable");
-    return false; // Graceful fallback
+    // Fail closed: a Redis outage/timeout must never be treated as "not revoked".
+    logger.error({ err: error }, "Redis blacklist check failed");
+    throw error;
   }
 };
 

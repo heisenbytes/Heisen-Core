@@ -76,6 +76,19 @@ export const authTokenMiddleware = async (req, res, next) => {
       });
     }
 
+    // Access tokens must carry a JTI so revocation can be checked. A token
+    // without one cannot be proven unrevoked; reject it rather than bypass.
+    if (!decoded.jti) {
+      return apiResponseManager(req, res, {
+        statusCode: 401,
+        success: false,
+        message: "Unauthorized - Invalid token",
+        errorDetails: "Invalid token",
+        errorCode: "TOKEN_INVALID",
+        requestId: req?.requestId,
+      });
+    }
+
     let currentUser;
     try {
       currentUser = await User.findById(decoded.UserInfo.userId).select(
@@ -111,9 +124,23 @@ export const authTokenMiddleware = async (req, res, next) => {
       });
     }
 
-    // Check JTI blacklist (Redis)
+    // Check JTI blacklist (Redis). A Redis failure must fail closed; never
+    // fall through to "not revoked".
     if (decoded.jti) {
-      const revoked = await isTokenRevoked(decoded.jti);
+      let revoked;
+      try {
+        revoked = await isTokenRevoked(decoded.jti);
+      } catch (error) {
+        logger.error({ err: error }, "Revocation check unavailable");
+        return apiResponseManager(req, res, {
+          statusCode: 503,
+          success: false,
+          message: "Service temporarily unavailable",
+          errorCode: "AUTH_REVOCATION_CHECK_UNAVAILABLE",
+          requestId: req?.requestId,
+        });
+      }
+
       if (revoked) {
         return apiResponseManager(req, res, {
           statusCode: 401,
