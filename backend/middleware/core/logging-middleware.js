@@ -7,6 +7,7 @@ import {
   ensureFileExists,
 } from "./../../utilities/utils.js";
 import logger from "./../../utilities/general/logger.js";
+import { redactText } from "./../../utilities/logging/redact-log.js";
 
 const logDirName = "logs";
 
@@ -41,7 +42,7 @@ export const createLoggingMiddleware = (req, res, next) => {
   logger.info({
     requestId: req.requestId,
     method: req.method,
-    url: req.originalUrl,
+    url: redactText(req.originalUrl),
     origin: req.headers.origin,
   }, "Request started");
 
@@ -52,7 +53,7 @@ export const createLoggingMiddleware = (req, res, next) => {
     logger[logLevel]({
       requestId: req.requestId,
       method: req.method,
-      url: req.originalUrl,
+      url: redactText(req.originalUrl),
       statusCode: res.statusCode,
       statusMessage: res.statusMessage,
       responseTime: `${duration}ms`,

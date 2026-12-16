@@ -134,6 +134,64 @@ describe("errorHandlerMiddleware", () => {
     });
   });
 
+  describe("Body-parser / transport errors", () => {
+    it("returns 413 for oversized bodies", () => {
+      const err = Object.assign(new Error("too large"), {
+        type: "entity.too.large",
+        status: 413,
+      });
+
+      errorHandlerMiddleware(err, req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(413);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ errorCode: "PAYLOAD_TOO_LARGE" })
+      );
+    });
+
+    it("returns 400 for malformed JSON", () => {
+      const err = Object.assign(new Error("bad json"), {
+        type: "entity.parse.failed",
+        status: 400,
+      });
+
+      errorHandlerMiddleware(err, req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ errorCode: "INVALID_JSON" })
+      );
+    });
+
+    it("returns 415 for unsupported media types", () => {
+      const err = Object.assign(new Error("bad type"), {
+        type: "encoding.unsupported",
+        status: 415,
+      });
+
+      errorHandlerMiddleware(err, req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(415);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ errorCode: "UNSUPPORTED_MEDIA_TYPE" })
+      );
+    });
+
+    it("redacts credentials/tokens/emails from logged errors", () => {
+      const err = new Error(
+        "login failed for ada@example.com password=hunter2 token=abc123"
+      );
+
+      errorHandlerMiddleware(err, req, res, next);
+
+      const logged = JSON.stringify(logger.error.mock.calls);
+      expect(logged).not.toContain("ada@example.com");
+      expect(logged).not.toContain("hunter2");
+      expect(logged).not.toContain("abc123");
+      expect(logged).toContain("[REDACTED");
+    });
+  });
+
   describe("Headers already sent", () => {
     it("should delegate to next() when headers are already sent", () => {
       res.headersSent = true;

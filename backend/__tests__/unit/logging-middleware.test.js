@@ -57,6 +57,17 @@ describe("logging-middleware", () => {
       res._finishCb();
       expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 500 }), "Request finished");
     });
+
+    it("should redact sensitive query values in the logged URL", () => {
+      req.originalUrl = "/api/v1/auth/reset-password?token=secret-token&email=ada@example.com";
+
+      createLoggingMiddleware(req, res, next);
+
+      const logged = JSON.stringify(logger.info.mock.calls);
+      expect(logged).not.toContain("secret-token");
+      expect(logged).not.toContain("ada@example.com");
+      expect(logged).toContain("[REDACTED]");
+    });
   });
 
   describe("logMessage (legacy)", () => {

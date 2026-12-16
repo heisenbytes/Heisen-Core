@@ -3,8 +3,9 @@ import bodyParser from "body-parser";
 
 // Define options for bodyParser middleware
 const bodyParserOptions = {
-  // Limit the maximum request body size (in bytes)
-  limit: "30mb", // Example: Limit to 10 megabytes
+  // Limit the maximum request body size (in bytes). API request contracts are
+  // small JSON/form payloads; multipart uploads have their own 5 MB Multer limit.
+  limit: "1mb",
   // Enable extended mode for parsing URL-encoded data with qs library (richer parsing)
   // extended: true,
   // Enable strict mode for URL-encoded data parsing (true by default)
@@ -22,6 +23,6 @@ const bodyParserOptions = {
 };
 
 export const bodyParserMiddleware = [
-  bodyParser.json({ limit: "30mb" }),
+  bodyParser.json({ limit: "1mb" }),
   bodyParser.urlencoded({ ...bodyParserOptions, extended: true }),
 ];

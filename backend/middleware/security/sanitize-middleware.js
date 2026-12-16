@@ -1,6 +1,7 @@
 // backend/middleware/security/sanitize-middleware.js
 import xss from "xss";
 import logger from "../../utilities/general/logger.js";
+import { redactText } from "../../utilities/logging/redact-log.js";
 
 // XSS configuration options
 const xssOptions = {
@@ -90,6 +91,13 @@ export const xssConfigurations = {
   },
 };
 
+// Fields that carry credentials or one-time tokens must survive sanitization
+// byte-for-byte; escaping them would break hash/verification flows.
+const SENSITIVE_FIELD =
+  /^(password|newpassword|oldpassword|currentpassword|confirmpassword|token|temptoken|resettoken|verificationtoken|accesstoken|refreshtoken|authorization|cookie|apikey|operatorkey)$/i;
+
+const isSensitiveField = (key) => SENSITIVE_FIELD.test(key);
+
 // Sanitization statistics for monitoring
 let sanitizationStats = {
   totalRequests: 0,
@@ -134,8 +142,6 @@ const sanitizeInput = (input, path = "root", config = xssOptions) => {
 
         sanitizationLog.push({
           path: currentPath,
-          original: truncateForLog(originalValue),
-          sanitized: truncateForLog(sanitizedValue),
           riskLevel: riskLevel,
           timestamp: new Date().toISOString(),
           type: "XSS sanitized",
@@ -153,6 +159,11 @@ const sanitizeInput = (input, path = "root", config = xssOptions) => {
     } else if (typeof value === "object" && value !== null) {
       const sanitizedObject = Array.isArray(value) ? [] : {};
       Object.keys(value).forEach((key) => {
+        if (isSensitiveField(key)) {
+          // Preserve credentials/tokens exactly; do not normalize or escape.
+          sanitizedObject[key] = value[key];
+          return;
+        }
         sanitizedObject[key] = sanitizeRecursive(
           value[key],
           `${currentPath}.${key}`
@@ -178,14 +189,6 @@ const assessRiskLevel = (value) => {
   if (highRiskCount >= 2) return "HIGH";
   if (highRiskCount >= 1) return "MEDIUM";
   return "LOW";
-};
-
-// Truncate long values for logging
-const truncateForLog = (value, maxLength = 200) => {
-  if (typeof value === "string" && value.length > maxLength) {
-    return value.substring(0, maxLength) + "... [truncated]";
-  }
-  return value;
 };
 
 // Main sanitization middleware
@@ -267,7 +270,7 @@ export const createSanitizeMiddleware = (req, res, next) => {
       requestId: requestId,
       ip: ip,
       method: req.method,
-      url: req.originalUrl,
+      url: redactText(req.originalUrl),
       userAgent: userAgent,
       totalSanitizations: totalSanitizations,
       riskLevel: maxRiskLevel,

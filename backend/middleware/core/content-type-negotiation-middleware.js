@@ -1,6 +1,7 @@
 // backend/middleware/core/content-type-negotiation-middleware.js
 import accepts from "accepts";
 import logger from "../../utilities/general/logger.js";
+import { redactText } from "../../utilities/logging/redact-log.js";
 
 // Define the supported content types
 const supportedTypes = [
@@ -48,6 +49,16 @@ const detectBrowser = (userAgent) => {
 };
 
 export const contentTypeNegotiationMiddleware = (req, res, next) => {
+  // API responses are always JSON, regardless of Accept. This prevents a
+  // browser-style Accept: text/html from turning API success/error bodies into
+  // HTML responses. Non-API routes keep existing negotiation behavior.
+  const isApiRequest =
+    req.originalUrl === "/api/v1" || req.originalUrl.startsWith("/api/v1/");
+  if (isApiRequest) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    return next();
+  }
+
   const accept = accepts(req);
   const preferredType = accept.type(supportedTypes);
 
@@ -55,7 +66,7 @@ export const contentTypeNegotiationMiddleware = (req, res, next) => {
   const analyticsData = {
     preferredType: preferredType || "none",
     timestamp: new Date().toISOString(),
-    url: req.originalUrl,
+    url: redactText(req.originalUrl),
     method: req.method,
     userAgent: req.get("User-Agent"),
     deviceType: detectDeviceType(req.get("User-Agent")),

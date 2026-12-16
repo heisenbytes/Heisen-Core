@@ -127,5 +127,18 @@ describe("User Profile Endpoints", () => {
 
       expect(res.status).toBe(401);
     });
+
+    it("H.4: Enforces the independent 5MB Multer limit on multipart uploads", async () => {
+      const { accessToken } = await registerVerifyAndLogin(app, emailService);
+      const oversized = Buffer.alloc(6 * 1024 * 1024, 0x20);
+
+      const res = await request(app)
+        .post("/api/v1/user/profile/avatar")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .attach("avatar", oversized, "big.jpg");
+
+      expect(res.status).toBe(400);
+      expect(res.body.errorCode).toBe("FILE_TOO_LARGE");
+    });
   });
 });

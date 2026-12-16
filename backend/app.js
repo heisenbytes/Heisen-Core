@@ -10,6 +10,7 @@ import {
   helmetMiddleware,
   createRateLimiterMiddleware,
   createSanitizeMiddleware,
+  operatorKeyMiddleware,
 } from "./middleware/security/index.js";
 import {
   credentialsMiddleware,
@@ -27,6 +28,7 @@ import {
 import {
   bodyParserMiddleware,
   contentTypeNegotiationMiddleware,
+  apiJsonContentTypeMiddleware,
 } from "./middleware/core/index.js";
 
 // ⚡ Error Handling
@@ -62,7 +64,6 @@ app.use(createApiVersionMiddleware({ currentVersion: "1" })); // API version hea
 app.use(helmetMiddleware); // Security headers
 app.use(createRateLimiterMiddleware()); // Rate limiting
 app.use(credentialsMiddleware); // CORS credentials
-app.use(createSanitizeMiddleware); // Input sanitization
 
 /* ========================
    📊 MONITORING MIDDLEWARES
@@ -78,7 +79,10 @@ app.use(
    ======================== */
 app.use(bodyParserMiddleware); // Body parsing
 app.use(cookieParser()); // Cookie parsing
+app.use(createSanitizeMiddleware); // Sanitize parsed body/query/params (after body parser)
 app.use(contentTypeNegotiationMiddleware); // Content negotiation
+app.use(apiJsonContentTypeMiddleware); // Reject unsupported API media types before routes
+app.use("/api/v1/admin", operatorKeyMiddleware); // Operator guard for admin routes
 
 /* ========================
    📁 STATIC ASSETS

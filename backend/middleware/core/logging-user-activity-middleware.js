@@ -1,5 +1,6 @@
 // backend/middleware/core/logging-user-activity-middleware.js
 import logger from "../../utilities/general/logger.js";
+import { redactText } from "../../utilities/logging/redact-log.js";
 export const createUserActivityLogger = ({ excludedRoutes = [] } = {}) => {
   return async (req, res, next) => {
     try {
@@ -10,9 +11,9 @@ export const createUserActivityLogger = ({ excludedRoutes = [] } = {}) => {
         logger.info({
           requestId: req.requestId,
           userId: user.id || user._id,
-          userEmail: user.email,
+          userEmail: user.email ? "[REDACTED_EMAIL]" : undefined,
           method: req.method,
-          url: req.originalUrl,
+          url: redactText(req.originalUrl),
           path: req.path,
           action: "user_activity"
         }, "User activity");
