@@ -1,8 +1,10 @@
 // backend/__tests__/integration/user-security.test.js
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import jwt from "jsonwebtoken";
 import request from "supertest";
 import app from "../../app.js";
 import User from "../../model/User.js";
+import RefreshToken from "../../model/RefreshToken.js";
 import { registerVerifyAndLogin, TEST_USER } from "./helpers.js";
 import { comparePassword } from "../../utilities/auth/hash-utils.js";
 
@@ -96,16 +98,73 @@ describe("User Security Endpoints", () => {
     });
 
     it("E.3: Requires authentication", async () => {
-      const res = await request(app)
-        .post("/api/v1/user/security/password")
-        .send({
-          currentPassword: "anything",
-          newPassword: "NewSecure123!",
+          const res = await request(app)
+            .post("/api/v1/user/security/password")
+            .send({
+              currentPassword: "anything",
+              newPassword: "NewSecure123!",
+            });
+
+          expect(res.status).toBe(401);
         });
 
-      expect(res.status).toBe(401);
-    });
-  });
+        it("E.4: Password change increments tokenVersion once and invalidates old access/refresh", async () => {
+          const { accessToken, user, loginRes } = await registerVerifyAndLogin(app, emailService);
+
+          if (!accessToken) {
+            console.warn("Skipping test: user has 2FA enabled");
+            return;
+          }
+
+          const before = await User.findById(user.id).select("+tokenVersion");
+          const oldRefreshCookie = loginRes.headers["set-cookie"].find((cookie) =>
+            cookie.startsWith("refresh_token=")
+          )?.split(";")[0];
+
+          const res = await request(app)
+            .post("/api/v1/user/security/password")
+            .set("Authorization", `Bearer ${accessToken}`)
+            .send({
+              oldPassword: user.password,
+              newPassword: "NewSecure123!",
+              confirmPassword: "NewSecure123!",
+            });
+
+          expect(res.status).toBe(200);
+
+          const after = await User.findById(user.id).select("+tokenVersion");
+          expect(after.tokenVersion).toBe(before.tokenVersion + 1);
+
+          const oldMe = await request(app)
+            .get("/api/v1/user/me")
+            .set("Authorization", `Bearer ${accessToken}`);
+          expect(oldMe.status).toBe(401);
+          expect(oldMe.body.errorCode).toBe("TOKEN_INVALID");
+
+          const oldRefresh = await request(app)
+            .post("/api/v1/auth/refresh")
+            .set("Cookie", oldRefreshCookie);
+          expect(oldRefresh.status).toBe(401);
+
+          expect(
+            await RefreshToken.countDocuments({ user: user.id, isRevoked: false })
+          ).toBe(0);
+
+          const newLogin = await request(app)
+            .post("/api/v1/auth/login")
+            .send({ email: user.email, password: "NewSecure123!" });
+          expect(newLogin.status).toBe(200);
+
+          const decoded = jwt.decode(newLogin.body.data.accessToken);
+          expect(decoded.UserInfo.tokenVersion).toBe(after.tokenVersion);
+
+          const activeRefresh = await RefreshToken.findOne({
+            user: user.id,
+            isRevoked: false,
+          });
+          expect(activeRefresh.tokenVersion).toBe(after.tokenVersion);
+        });
+      });
 
   describe("PATCH /user/security/2fa", () => {
     it("F.1: Enables 2FA", async () => {

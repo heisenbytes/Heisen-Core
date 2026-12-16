@@ -78,11 +78,12 @@ export async function resetPasswordUseCase({ token, password }) {
       };
     }
 
-    // Update password + security fields
+    // Update password + security fields. The User pre-save hook increments
+    // tokenVersion exactly once when the password is modified; do not add a
+    // second manual increment here.
     user.password = await hashPassword(password);
     user.resetPasswordToken = undefined;
     user.resetPasswordExpiresAt = undefined;
-    user.tokenVersion += 1; // Invalidates all refresh tokens on next check
     user.lastPasswordChange = new Date();
     user.lastSecurityEvent = new Date();
 

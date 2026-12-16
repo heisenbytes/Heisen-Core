@@ -20,9 +20,11 @@ import redis from "../../config/redis.js";
 // Mock external dependencies to keep tests pure
 vi.mock("../../model/RefreshToken.js", () => ({
   default: {
-    create: vi.fn().mockResolvedValue({}),
+    create: vi.fn().mockResolvedValue({ _id: "new-token-id" }),
     findOne: vi.fn().mockResolvedValue({}),
-    updateMany: vi.fn().mockResolvedValue({}),
+    findById: vi.fn().mockResolvedValue(null),
+    updateOne: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    updateMany: vi.fn().mockResolvedValue({ modifiedCount: 0 }),
   },
 }));
 
@@ -94,7 +96,8 @@ describe("JWT Management (token-service.js)", () => {
     const { accessToken } = await generateTokens(mockUser);
     const decoded = jwt.decode(accessToken);
     expect(decoded.UserInfo.userId).toBe(TEST_USER_ID);
-    expect(decoded.UserInfo.email).toBe(mockUser.email);
+        expect(decoded.UserInfo.email).toBe(mockUser.email);
+        expect(decoded.UserInfo.tokenVersion).toBe(mockUser.tokenVersion);
   });
 
   // B3
@@ -208,81 +211,221 @@ describe("JWT Management (token-service.js)", () => {
   });
 
   // B12
-  describe("refreshAccessToken", () => {
-    it("throws if invalid refresh token value", async () => {
-      RefreshToken.findOne.mockReturnValueOnce({ populate: vi.fn().mockResolvedValueOnce(null) });
-      await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Invalid refresh token.");
-    });
-
-    it("throws and revokes all tokens if reuse detected", async () => {
-      RefreshToken.findOne.mockReturnValueOnce({
-        populate: vi.fn().mockResolvedValueOnce({
-          user: { _id: TEST_USER_ID },
-          isRevoked: true,
-          replacedBy: "someId"
-        })
+    describe("refreshAccessToken", () => {
+      const activeTokenDoc = (overrides = {}) => ({
+        _id: "old-token-id",
+        token: "hashed-old-token",
+        user: { _id: TEST_USER_ID },
+        expiresAt: new Date(Date.now() + 10000),
+        tokenVersion: 1,
+        isRevoked: false,
+        replacedBy: null,
+        rememberMe: false,
+        save: vi.fn().mockResolvedValue(undefined),
+        ...overrides,
       });
-      await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Token reuse detected.");
-      expect(RefreshToken.updateMany).toHaveBeenCalledWith(
-        { user: TEST_USER_ID },
-        { isRevoked: true }
-      );
-      expect(logger.warn).toHaveBeenCalled();
-    });
 
-    it("throws if token already revoked but not replaced", async () => {
-      RefreshToken.findOne.mockReturnValueOnce({
-        populate: vi.fn().mockResolvedValueOnce({
-          isRevoked: true,
-          replacedBy: null
-        })
+      const activeUser = (overrides = {}) => ({
+        _id: TEST_USER_ID,
+        email: "test@example.com",
+        uuid: "test-uuid-123",
+        tokenVersion: 1,
+        isActive: true,
+        isVerified: true,
+        ...overrides,
       });
-      await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Refresh token has been revoked.");
+
+      const mockRefreshLookup = (tokenDoc) => {
+        RefreshToken.findOne.mockReturnValueOnce({
+          populate: vi.fn().mockResolvedValueOnce(tokenDoc),
+        });
+      };
+
+      it("throws if invalid refresh token value", async () => {
+        RefreshToken.findOne.mockReturnValueOnce({ populate: vi.fn().mockResolvedValueOnce(null) });
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Invalid refresh token.");
+      });
+
+      it("throws and revokes all tokens if reuse detected", async () => {
+        RefreshToken.findOne.mockReturnValueOnce({
+          populate: vi.fn().mockResolvedValueOnce({
+            user: { _id: TEST_USER_ID },
+            isRevoked: true,
+            replacedBy: "someId"
+          })
+        });
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Token reuse detected.");
+        expect(RefreshToken.updateMany).toHaveBeenCalledWith(
+          { user: TEST_USER_ID },
+          { isRevoked: true }
+        );
+        expect(logger.warn).toHaveBeenCalled();
+      });
+
+      it("throws if token already revoked but not replaced", async () => {
+        RefreshToken.findOne.mockReturnValueOnce({
+          populate: vi.fn().mockResolvedValueOnce({
+            user: { _id: TEST_USER_ID },
+            isRevoked: true,
+            replacedBy: null
+          })
+        });
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Refresh token has been revoked.");
+      });
+
+      it("throws if refresh token is expired", async () => {
+        const tokenDoc = activeTokenDoc({ expiresAt: new Date(Date.now() - 10000) });
+        mockRefreshLookup(tokenDoc);
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Refresh token expired.");
+        expect(RefreshToken.updateOne).toHaveBeenCalledWith(
+          { _id: tokenDoc._id, isRevoked: false },
+          { $set: { isRevoked: true } }
+        );
+        expect(tokenDoc.save).not.toHaveBeenCalled();
+      });
+
+      it("throws if user not found", async () => {
+        const tokenDoc = activeTokenDoc();
+        mockRefreshLookup(tokenDoc);
+        User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(null) });
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("User not found.");
+        expect(RefreshToken.updateOne).toHaveBeenCalledWith(
+          { _id: tokenDoc._id, isRevoked: false },
+          { $set: { isRevoked: true } }
+        );
+      });
+
+      it("throws and revokes if token version mismatch", async () => {
+        const tokenDoc = activeTokenDoc({ tokenVersion: 1 });
+        mockRefreshLookup(tokenDoc);
+        User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(activeUser({ tokenVersion: 2 })) });
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Session expired. Please login again.");
+        expect(RefreshToken.updateOne).toHaveBeenCalledWith(
+          { _id: tokenDoc._id, isRevoked: false },
+          { $set: { isRevoked: true } }
+        );
+        expect(tokenDoc.save).not.toHaveBeenCalled();
+      });
+
+      it("rejects a malformed/missing token version without generating a replacement", async () => {
+        const tokenDoc = activeTokenDoc({ tokenVersion: undefined });
+        mockRefreshLookup(tokenDoc);
+        User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(activeUser()) });
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Session expired. Please login again.");
+        expect(RefreshToken.updateOne).toHaveBeenCalledWith(
+          { _id: tokenDoc._id, isRevoked: false },
+          { $set: { isRevoked: true } }
+        );
+        expect(RefreshToken.create).not.toHaveBeenCalled();
+        expect(tokenDoc.save).not.toHaveBeenCalled();
+      });
+
+      it("rotates token successfully on happy path", async () => {
+        const userDoc = activeUser();
+        const tokenDoc = activeTokenDoc();
+
+        mockRefreshLookup(tokenDoc);
+        RefreshToken.updateOne.mockResolvedValueOnce({ modifiedCount: 1 });
+        RefreshToken.create.mockResolvedValueOnce({ _id: "new-token-id" });
+        User.findById.mockReturnValue({ select: vi.fn().mockResolvedValue(userDoc) });
+
+        const result = await refreshAccessToken("raw-value", "user-agent", "127.0.0.1");
+
+        expect(result).toHaveProperty("accessToken");
+        expect(result).toHaveProperty("refreshTokenValue");
+        expect(result.refreshTokenId).toBe("new-token-id");
+        expect(tokenDoc.replacedBy).toBe("new-token-id");
+        expect(tokenDoc.save).toHaveBeenCalled();
+        expect(RefreshToken.updateOne).toHaveBeenCalledWith(
+          expect.objectContaining({
+            _id: tokenDoc._id,
+            token: expect.any(String),
+            user: expect.anything(),
+            tokenVersion: 1,
+            replacedBy: null,
+            isRevoked: false,
+            expiresAt: expect.any(Date),
+          }),
+          { $set: { isRevoked: true } }
+        );
+        expect(RefreshToken.create).toHaveBeenCalledWith(
+          expect.objectContaining({ tokenVersion: 1 })
+        );
+      });
+
+      it("fails closed when replacement creation fails after consumption", async () => {
+        const tokenDoc = activeTokenDoc();
+        mockRefreshLookup(tokenDoc);
+        RefreshToken.updateOne.mockResolvedValueOnce({ modifiedCount: 1 });
+        RefreshToken.create.mockRejectedValueOnce(new Error("database unavailable"));
+        User.findById.mockReturnValue({ select: vi.fn().mockResolvedValue(activeUser()) });
+
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow(
+          "Refresh token could not be rotated"
+        );
+        expect(RefreshToken.create).toHaveBeenCalled();
+        expect(tokenDoc.save).not.toHaveBeenCalled();
+      });
+
+      it("revokes the replacement and fails closed when linking fails", async () => {
+        const tokenDoc = activeTokenDoc();
+        tokenDoc.save.mockRejectedValueOnce(new Error("link failed"));
+        mockRefreshLookup(tokenDoc);
+        RefreshToken.updateOne
+          .mockResolvedValueOnce({ modifiedCount: 1 })
+          .mockResolvedValueOnce({ modifiedCount: 1 });
+        RefreshToken.create.mockResolvedValueOnce({ _id: "new-token-id" });
+        User.findById.mockReturnValue({ select: vi.fn().mockResolvedValue(activeUser()) });
+
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow(
+          "Refresh token could not be rotated"
+        );
+        expect(tokenDoc.save).toHaveBeenCalled();
+        expect(RefreshToken.updateOne).toHaveBeenLastCalledWith(
+          { _id: "new-token-id", isRevoked: false },
+          { $set: { isRevoked: true } }
+        );
+      });
+
+      it("treats a concurrent loser with a replacement as reuse and revokes all tokens", async () => {
+        const tokenDoc = activeTokenDoc();
+        mockRefreshLookup(tokenDoc);
+        RefreshToken.updateOne.mockResolvedValueOnce({ modifiedCount: 0 });
+        RefreshToken.findById.mockResolvedValueOnce({
+          _id: tokenDoc._id,
+          isRevoked: true,
+          replacedBy: "new-token-id",
+        });
+        User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(activeUser()) });
+
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow(
+          "Token reuse detected"
+        );
+        expect(RefreshToken.updateMany).toHaveBeenCalledWith(
+          { user: TEST_USER_ID },
+          { isRevoked: true }
+        );
+        expect(RefreshToken.create).not.toHaveBeenCalled();
+      });
+
+      it("rejects a concurrent loser that has not been replaced", async () => {
+        const tokenDoc = activeTokenDoc();
+        mockRefreshLookup(tokenDoc);
+        RefreshToken.updateOne.mockResolvedValueOnce({ modifiedCount: 0 });
+        RefreshToken.findById.mockResolvedValueOnce({
+          _id: tokenDoc._id,
+          isRevoked: true,
+          replacedBy: null,
+        });
+        User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(activeUser()) });
+
+        await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow(
+          "Refresh token has been revoked"
+        );
+        expect(RefreshToken.updateMany).not.toHaveBeenCalled();
+        expect(RefreshToken.create).not.toHaveBeenCalled();
+      });
     });
-
-    it("throws if refresh token is expired", async () => {
-      const tokenDoc = { expiresAt: new Date(Date.now() - 10000), save: vi.fn() };
-      RefreshToken.findOne.mockReturnValueOnce({ populate: vi.fn().mockResolvedValueOnce(tokenDoc) });
-      await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Refresh token expired.");
-      expect(tokenDoc.isRevoked).toBe(true);
-      expect(tokenDoc.save).toHaveBeenCalled();
-    });
-
-    it("throws if user not found", async () => {
-      const tokenDoc = { user: { _id: TEST_USER_ID }, expiresAt: new Date(Date.now() + 10000) };
-      RefreshToken.findOne.mockReturnValueOnce({ populate: vi.fn().mockResolvedValueOnce(tokenDoc) });
-      User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(null) });
-      await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("User not found.");
-    });
-
-    it("throws if token version mismatch", async () => {
-      const tokenDoc = { user: { _id: TEST_USER_ID }, expiresAt: new Date(Date.now() + 10000), tokenVersion: 1, save: vi.fn() };
-      RefreshToken.findOne.mockReturnValueOnce({ populate: vi.fn().mockResolvedValueOnce(tokenDoc) });
-      User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce({ tokenVersion: 2 }) });
-      await expect(refreshAccessToken("raw-value", "user-agent", "127.0.0.1")).rejects.toThrow("Session expired. Please login again.");
-      expect(tokenDoc.isRevoked).toBe(true);
-      expect(tokenDoc.save).toHaveBeenCalled();
-    });
-
-    it("rotates token successfully on happy path", async () => {
-      const userDoc = { _id: TEST_USER_ID, email: "test@x.com", uuid: "123", tokenVersion: 1 };
-      const tokenDoc = { user: userDoc, expiresAt: new Date(Date.now() + 10000), tokenVersion: 1, save: vi.fn() };
-
-      RefreshToken.findOne
-        .mockReturnValueOnce({ populate: vi.fn().mockResolvedValueOnce(tokenDoc) })
-        .mockResolvedValueOnce({ _id: "new-token-id" });
-
-      User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(userDoc) });
-
-      const result = await refreshAccessToken("raw-value", "user-agent", "127.0.0.1");
-
-      expect(result).toHaveProperty("accessToken");
-      expect(result).toHaveProperty("refreshTokenValue");
-      expect(tokenDoc.isRevoked).toBe(true);
-      expect(tokenDoc.replacedBy).toBe("new-token-id");
-      expect(tokenDoc.save).toHaveBeenCalled();
-    });
-  });
 
   // B13
   describe("revokeByJti", () => {
@@ -405,28 +548,34 @@ describe("JWT Management (token-service.js)", () => {
       expect(isTokenExpiringSoon(accessToken)).toBe(false);
     });
 
-    it("generateTokens with missing tokenVersion falls back to 1", async () => {
+    it("generateTokens with missing tokenVersion fails closed", async () => {
       const userWithoutVersion = { ...mockUser };
       delete userWithoutVersion.tokenVersion;
-      const r = await generateTokens(userWithoutVersion);
-      expect(r.accessToken).toBeDefined();
+      await expect(generateTokens(userWithoutVersion)).rejects.toThrow(
+        "User tokenVersion is missing or invalid"
+      );
     });
 
-    it("refreshAccessToken with missing user.tokenVersion falls back to 1", async () => {
+    it("refreshAccessToken with missing user.tokenVersion fails closed", async () => {
       const userWithoutVersion = { ...mockUser };
       delete userWithoutVersion.tokenVersion;
 
-      RefreshToken.findOne
-        .mockReturnValueOnce({
-          populate: vi.fn().mockResolvedValueOnce({
-            user: userWithoutVersion, expiresAt: new Date(Date.now() + 10000), tokenVersion: 1, save: vi.fn()
-          })
-        })
-        .mockResolvedValueOnce({ _id: "new-token-id" });
-      User.findById.mockReturnValueOnce({ select: vi.fn().mockResolvedValueOnce(userWithoutVersion) });
+      RefreshToken.findOne.mockReturnValueOnce({
+        populate: vi.fn().mockResolvedValueOnce({
+          user: userWithoutVersion,
+          expiresAt: new Date(Date.now() + 10000),
+          tokenVersion: 1,
+          save: vi.fn(),
+        }),
+      });
+      User.findById.mockReturnValueOnce({
+        select: vi.fn().mockResolvedValueOnce(userWithoutVersion),
+      });
 
-      const r = await refreshAccessToken("raw-value");
-      expect(r.accessToken).toBeDefined();
+      await expect(refreshAccessToken("raw-value")).rejects.toThrow(
+        "Session expired. Please login again."
+      );
+      expect(RefreshToken.create).not.toHaveBeenCalled();
     });
 
     it("isTokenExpiringSoon with token missing exp returns true", () => {

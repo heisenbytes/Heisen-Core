@@ -5,6 +5,7 @@ import { authTokenMiddleware } from "../../middleware/auth/authTokenMiddleware.j
 import { isTokenRevoked } from "../../services/auth/token-service.js";
 import { apiResponseManager } from "../../utilities/general/response-manager.js";
 import logger from "../../utilities/general/logger.js";
+import User from "../../model/User.js";
 
 const TEST_SECRET = "test-access-secret-32chars-minimum";
 
@@ -19,6 +20,7 @@ function mintValidAccessToken(overrides = {}) {
         userId: "507f1f77bcf86cd799439011",
         email: "test@example.com",
         type: "access",
+        tokenVersion: 1,
         ...overrides,
       },
     },
@@ -44,10 +46,29 @@ vi.mock("../../utilities/general/logger.js", () => ({
   },
 }));
 
+vi.mock("../../model/User.js", () => ({
+  default: {
+    findById: vi.fn(),
+  },
+}));
+
+function mockCurrentUser(overrides = {}) {
+  User.findById.mockReturnValue({
+    select: vi.fn().mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      tokenVersion: 1,
+      isActive: true,
+      isVerified: true,
+      ...overrides,
+    }),
+  });
+}
+
 describe("authTokenMiddleware", () => {
   beforeEach(() => {
-    process.env.ACCESS_TOKEN_SECRET = TEST_SECRET;
-  });
+      process.env.ACCESS_TOKEN_SECRET = TEST_SECRET;
+      mockCurrentUser();
+    });
 
   afterEach(() => {
     delete process.env.ACCESS_TOKEN_SECRET;
@@ -128,10 +149,11 @@ describe("authTokenMiddleware", () => {
     const token = mintToken(
       {
         UserInfo: {
-          userId: "507f1f77bcf86cd799439011",
-          email: "test@example.com",
-          type: "access",
-        },
+                  userId: "507f1f77bcf86cd799439011",
+                  email: "test@example.com",
+                  type: "access",
+                  tokenVersion: 1,
+                },
       },
       { expiresIn: "15m" } // no jwtid
     );
@@ -206,8 +228,138 @@ describe("authTokenMiddleware", () => {
     await authTokenMiddleware(req, res, next);
 
     expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
-      errorCode: "TOKEN_INVALID"
-    }));
-    expect(next).not.toHaveBeenCalled();
-  });
-});
+          errorCode: "TOKEN_INVALID"
+        }));
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("Case 11: Missing tokenVersion claim — rejected without user lookup", async () => {
+        const token = mintToken(
+          {
+            UserInfo: {
+              userId: "507f1f77bcf86cd799439011",
+              email: "test@example.com",
+              type: "access",
+            },
+          },
+          { expiresIn: "15m" }
+        );
+        const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+        const res = {};
+        const next = vi.fn();
+
+        await authTokenMiddleware(req, res, next);
+
+        expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+          errorCode: "TOKEN_INVALID"
+        }));
+        expect(User.findById).not.toHaveBeenCalled();
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("Case 12: Malformed (non-numeric) tokenVersion — rejected", async () => {
+        const token = mintValidAccessToken({ tokenVersion: "1" });
+        const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+        const res = {};
+        const next = vi.fn();
+
+        await authTokenMiddleware(req, res, next);
+
+        expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+          errorCode: "TOKEN_INVALID"
+        }));
+        expect(User.findById).not.toHaveBeenCalled();
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("Case 13: Stale tokenVersion — rejected", async () => {
+        const token = mintValidAccessToken({ tokenVersion: 1 });
+        mockCurrentUser({ tokenVersion: 2 });
+        const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+        const res = {};
+        const next = vi.fn();
+
+        await authTokenMiddleware(req, res, next);
+
+        expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+          errorCode: "TOKEN_INVALID"
+        }));
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("Case 14: Inactive account — rejected", async () => {
+        const token = mintValidAccessToken({ tokenVersion: 1 });
+        mockCurrentUser({ isActive: false });
+        const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+        const res = {};
+        const next = vi.fn();
+
+        await authTokenMiddleware(req, res, next);
+
+        expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+          errorCode: "TOKEN_INVALID"
+        }));
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("Case 15: Unverified account — rejected", async () => {
+        const token = mintValidAccessToken({ tokenVersion: 1 });
+        mockCurrentUser({ isVerified: false });
+        const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+        const res = {};
+        const next = vi.fn();
+
+        await authTokenMiddleware(req, res, next);
+
+        expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+          errorCode: "TOKEN_INVALID"
+        }));
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("Case 16: Missing user — rejected", async () => {
+        const token = mintValidAccessToken({ tokenVersion: 1 });
+        User.findById.mockReturnValue({ select: vi.fn().mockResolvedValue(null) });
+        const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+        const res = {};
+        const next = vi.fn();
+
+        await authTokenMiddleware(req, res, next);
+
+        expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+          errorCode: "TOKEN_INVALID"
+        }));
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("Case 17: User lookup failure — returns 503", async () => {
+          const token = mintValidAccessToken({ tokenVersion: 1 });
+          User.findById.mockReturnValue({ select: vi.fn().mockRejectedValue(new Error("database unavailable")) });
+          const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+          const res = {};
+          const next = vi.fn();
+
+          await authTokenMiddleware(req, res, next);
+
+          expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+            statusCode: 503,
+            errorCode: "AUTH_LOOKUP_UNAVAILABLE"
+          }));
+          expect(next).not.toHaveBeenCalled();
+        });
+
+        it("Case 18: Missing UserInfo object — rejected as TOKEN_INVALID", async () => {
+          const token = mintToken({ UserInfo: null }, { expiresIn: "15m" });
+          const req = { headers: { authorization: `Bearer ${token}` }, requestId: "test-req-id" };
+          const res = {};
+          const next = vi.fn();
+
+          await authTokenMiddleware(req, res, next);
+
+          expect(apiResponseManager).toHaveBeenCalledWith(req, res, expect.objectContaining({
+            errorCode: "TOKEN_INVALID"
+          }));
+          expect(User.findById).not.toHaveBeenCalled();
+          expect(next).not.toHaveBeenCalled();
+        });
+        });

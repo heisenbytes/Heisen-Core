@@ -3,6 +3,7 @@
 // Checks the Redis blacklist for revoked JTIs.
 
 import jwt from "jsonwebtoken";
+import User from "../../model/User.js";
 import { apiResponseManager } from "../../utilities/general/response-manager.js";
 import { isTokenRevoked } from "../../services/auth/token-service.js";
 import logger from "../../utilities/general/logger.js";
@@ -38,12 +39,73 @@ export const authTokenMiddleware = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
 
-    if (decoded?.UserInfo?.type !== "access") {
+    if (
+      !decoded?.UserInfo ||
+      typeof decoded.UserInfo !== "object" ||
+      decoded.UserInfo.type !== "access"
+    ) {
       return apiResponseManager(req, res, {
         statusCode: 401,
         success: false,
         message: "Unauthorized - Invalid token type",
         errorDetails: "Invalid token type",
+        errorCode: "TOKEN_INVALID",
+        requestId: req?.requestId,
+      });
+    }
+
+    // ── Token version and account-state enforcement ──
+    // Every application-issued access token must carry the user's current
+    // tokenVersion. A missing/malformed/stale claim is rejected; there is no
+    // fallback that treats a missing claim as current.
+    const tokenVersion = decoded.UserInfo.tokenVersion;
+    if (
+      typeof tokenVersion !== "number" ||
+      !Number.isFinite(tokenVersion) ||
+      !Number.isInteger(tokenVersion) ||
+      typeof decoded.UserInfo.userId !== "string" ||
+      !decoded.UserInfo.userId
+    ) {
+      return apiResponseManager(req, res, {
+        statusCode: 401,
+        success: false,
+        message: "Unauthorized - Invalid token",
+        errorDetails: "Invalid token",
+        errorCode: "TOKEN_INVALID",
+        requestId: req?.requestId,
+      });
+    }
+
+    let currentUser;
+    try {
+      currentUser = await User.findById(decoded.UserInfo.userId).select(
+        "+tokenVersion +isActive +isVerified"
+      );
+    } catch (error) {
+      logger.error(
+        { err: error, userId: decoded.UserInfo.userId },
+        "Auth user lookup failed"
+      );
+      return apiResponseManager(req, res, {
+        statusCode: 503,
+        success: false,
+        message: "Service temporarily unavailable",
+        errorCode: "AUTH_LOOKUP_UNAVAILABLE",
+        requestId: req?.requestId,
+      });
+    }
+
+    if (
+      !currentUser ||
+      !currentUser.isActive ||
+      !currentUser.isVerified ||
+      tokenVersion !== currentUser.tokenVersion
+    ) {
+      return apiResponseManager(req, res, {
+        statusCode: 401,
+        success: false,
+        message: "Unauthorized - Invalid token",
+        errorDetails: "Invalid token",
         errorCode: "TOKEN_INVALID",
         requestId: req?.requestId,
       });
@@ -64,7 +126,11 @@ export const authTokenMiddleware = async (req, res, next) => {
       }
     }
 
-    req.user = decoded.UserInfo; // Attach decoded user info to the request
+    // Attach current user/version, not only the stale JWT claims.
+    req.user = {
+      ...decoded.UserInfo,
+      tokenVersion: currentUser.tokenVersion,
+    };
     next();
   } catch (err) {
     if (err instanceof jwt.TokenExpiredError) {

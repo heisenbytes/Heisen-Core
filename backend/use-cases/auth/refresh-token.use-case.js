@@ -46,17 +46,21 @@ export async function refreshTokenUseCase({ refreshToken, userAgent, ipAddress }
   } catch (error) {
     logger.warn({ err: error, ip: ipAddress }, "Refresh token use-case error");
 
-    // Determine specific error type
-    const isReuse = error.message.includes("reuse detected");
-    const isRevoked = error.message.includes("revoked");
-    const isExpired = error.message.includes("expired");
-    const isVersionMismatch = error.message.includes("Session expired");
+    // The token service attaches a stable errorCode. The message-based fallback
+    // keeps compatibility with older callers/errors that only carry a message.
+    let errorCode = error.errorCode;
+    if (!errorCode) {
+      const isReuse = error.message.includes("reuse detected");
+      const isRevoked = error.message.includes("revoked");
+      const isExpired = error.message.includes("expired");
+      const isVersionMismatch = error.message.includes("Session expired");
 
-    let errorCode = "SESSION_INVALID";
-    if (isReuse) errorCode = "TOKEN_REUSE_DETECTED";
-    else if (isRevoked) errorCode = "TOKEN_REVOKED";
-    else if (isExpired) errorCode = "REFRESH_TOKEN_EXPIRED";
-    else if (isVersionMismatch) errorCode = "TOKEN_VERSION_MISMATCH";
+      if (isReuse) errorCode = "TOKEN_REUSE_DETECTED";
+      else if (isRevoked) errorCode = "TOKEN_REVOKED";
+      else if (isExpired) errorCode = "REFRESH_TOKEN_EXPIRED";
+      else if (isVersionMismatch) errorCode = "TOKEN_VERSION_MISMATCH";
+      else errorCode = "SESSION_INVALID";
+    }
 
     return {
       success: false,

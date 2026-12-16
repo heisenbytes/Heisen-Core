@@ -60,10 +60,11 @@ describe("S5: Password Reset Session Revocation", () => {
       .send({ email: TEST_USER.email, password: TEST_USER.password });
 
     expect(session1.status).toBe(200);
-    expect(session2.status).toBe(200);
-    expect(session3.status).toBe(200);
+        expect(session2.status).toBe(200);
+        expect(session3.status).toBe(200);
 
-    const userId = session1.body.data.user.id;
+        const userId = session1.body.data.user.id;
+        const versionBefore = await User.findById(userId).select("+tokenVersion");
 
     // STEP 3: Verify 3 active tokens exist
     const activeTokensBefore = await RefreshToken.countDocuments({
@@ -96,9 +97,20 @@ describe("S5: Password Reset Session Revocation", () => {
     // LAYER 1: HTTP Status
     expect(resetRes.status).toBe(200);
 
-    // LAYER 2: Response Body
-    expect(resetRes.body.success).toBe(true);
-    expect(resetRes.body.message).toContain("successful");
+        // LAYER 2: Response Body
+        expect(resetRes.body.success).toBe(true);
+        expect(resetRes.body.message).toContain("successful");
+
+        // LAYER 2b: tokenVersion advances exactly once via the pre-save hook
+        const versionAfter = await User.findById(userId).select("+tokenVersion");
+        expect(versionAfter.tokenVersion).toBe(versionBefore.tokenVersion + 1);
+
+        // LAYER 2c: old access token is rejected
+        const oldMe = await request(app)
+          .get("/api/v1/user/me")
+          .set("Authorization", `Bearer ${session1.body.data.accessToken}`);
+        expect(oldMe.status).toBe(401);
+        expect(oldMe.body.errorCode).toBe("TOKEN_INVALID");
 
     // LAYER 3: Database State — ALL sessions revoked
     const activeTokensAfter = await RefreshToken.countDocuments({

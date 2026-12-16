@@ -1,5 +1,6 @@
 // backend/use-cases/user/change-password.use-case.js
 import User from "../../model/User.js";
+import RefreshToken from "../../model/RefreshToken.js";
 import { hashPassword, comparePassword } from "../../utilities/auth/hash-utils.js";
 import logger from "../../utilities/general/logger.js";
 
@@ -48,6 +49,25 @@ export async function changePasswordUseCase({ userId, oldPassword, newPassword, 
 
     user.password = await hashPassword(newPassword);
     await user.save();
+
+    // The User pre-save hook increments tokenVersion exactly once when the
+    // password is modified. Revoke persisted refresh tokens as defense in
+    // depth; the version check remains authoritative if cleanup fails.
+    try {
+      const revokeResult = await RefreshToken.updateMany(
+        { user: user._id, isRevoked: false },
+        { isRevoked: true }
+      );
+      logger.info(
+        { userId, revokedSessions: revokeResult.modifiedCount ?? 0 },
+        "Password changed — refresh tokens revoked"
+      );
+    } catch (cleanupError) {
+      logger.error(
+        { err: cleanupError, userId },
+        "Password changed but refresh-token cleanup failed; tokenVersion remains the revocation control"
+      );
+    }
 
     logger.info({ userId }, "User password changed successfully");
 
