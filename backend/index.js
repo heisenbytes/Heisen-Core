@@ -20,6 +20,7 @@ import {
   disconnectFromMongo,
   getConnectionStatus,
 } from "./config/connect-db.js";
+import redis from "./config/redis.js";
 
 // 🧰 Utilities
 import { emitLogMessage } from "./utilities/general/emit-log.js";
@@ -72,6 +73,25 @@ const startServer = async () => {
   }
 };
 
+// Close the Redis singleton without leaving a dangling connection.
+const closeRedis = async () => {
+  if (redis.status === "end") return;
+  try {
+    if (["ready", "connecting", "connect", "reconnecting"].includes(redis.status)) {
+      await redis.quit();
+    } else {
+      redis.disconnect();
+    }
+    emitLogMessage("✅ Redis connection closed", "success");
+  } catch (error) {
+    emitLogMessage(
+      `⚠️ Redis graceful close failed; forcing disconnect: ${error.message}`,
+      "info"
+    );
+    redis.disconnect();
+  }
+};
+
 // Graceful shutdown handler
 const gracefulShutdown = async (signal) => {
   emitLogMessage(`🛑 Received ${signal}, shutting down gracefully...`, "info");
@@ -83,7 +103,10 @@ const gracefulShutdown = async (signal) => {
       emitLogMessage("✅ HTTP server closed", "success");
     }
 
-    // 2. Disconnect from database
+    // 2. Disconnect Redis
+    await closeRedis();
+
+    // 3. Disconnect from database
     await disconnectFromMongo();
     emitLogMessage("✅ Database connection closed", "success");
 
