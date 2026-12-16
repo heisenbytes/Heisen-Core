@@ -1,6 +1,6 @@
 // backend/__tests__/integration/user-email-change.test.js
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import request from "supertest";
 import app from "../../app.js";
 import User from "../../model/User.js";
@@ -41,6 +41,11 @@ const emailService = (await import("../../services/email/email.service.js")).def
 describe("Email Change Endpoints", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.stubEnv("FRONTEND_URL", "https://trusted.example");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   describe("POST /user/email/request", () => {
@@ -110,6 +115,61 @@ describe("Email Change Endpoints", () => {
         });
 
       expect(res.status).toBe(401);
+    });
+
+    it("I.4: Uses trusted FRONTEND_URL and ignores hostile Host/forwarding headers", async () => {
+      const { accessToken, user } = await registerVerifyAndLogin(app, emailService);
+
+      if (!accessToken) {
+        console.warn("Skipping test: user has 2FA enabled");
+        return;
+      }
+
+      const res = await request(app)
+        .post("/api/v1/user/email/request")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .set("Host", "attacker.example")
+        .set("X-Forwarded-Host", "attacker.example")
+        .set("X-Forwarded-Proto", "https")
+        .send({
+          newEmail: "secure@example.com",
+          currentPassword: user.password
+        });
+
+      expect(res.status).toBe(200);
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      expect(emailService.sendEmailChangeVerification).toHaveBeenCalledTimes(1);
+      const confirmUrl = emailService.sendEmailChangeVerification.mock.calls[0][1];
+      const url = new URL(confirmUrl);
+      const rawToken = confirmUrl.split("/").pop();
+      expect(url.origin).toBe("https://trusted.example");
+      expect(url.pathname).toBe(`/api/v1/user/email/confirm/${rawToken}`);
+      expect(confirmUrl).not.toContain("attacker.example");
+    });
+
+    it("I.5: Fails closed when FRONTEND_URL is missing", async () => {
+      const { accessToken, user } = await registerVerifyAndLogin(app, emailService);
+
+      if (!accessToken) {
+        console.warn("Skipping test: user has 2FA enabled");
+        return;
+      }
+
+      vi.stubEnv("FRONTEND_URL", "");
+      vi.clearAllMocks();
+
+      const res = await request(app)
+        .post("/api/v1/user/email/request")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({
+          newEmail: "missing-config@example.com",
+          currentPassword: user.password
+        });
+
+      expect(res.status).toBe(500);
+      expect(res.body.errorCode).toBe("EMAIL_CHANGE_URL_CONFIGURATION_INVALID");
+      expect(emailService.sendEmailChangeVerification).not.toHaveBeenCalled();
     });
   });
 
@@ -203,6 +263,37 @@ describe("Email Change Endpoints", () => {
 
       expect(res.status).toBe(302);
       expect(res.headers.location).toContain("email-token-invalid");
+    });
+
+    it("J.4: Fails closed when FRONTEND_URL is invalid before redirect", async () => {
+      const { accessToken, user } = await registerVerifyAndLogin(app, emailService);
+
+      if (!accessToken) {
+        console.warn("Skipping test: user has 2FA enabled");
+        return;
+      }
+
+      await request(app)
+        .post("/api/v1/user/email/request")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({
+          newEmail: "redirect-config@example.com",
+          currentPassword: user.password
+        });
+
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      const callArgs = emailService.sendEmailChangeVerification.mock.calls[0];
+      const rawToken = callArgs[1].split("/").pop();
+
+      vi.stubEnv("FRONTEND_URL", "not-a-url");
+
+      const res = await request(app)
+        .get(`/api/v1/user/email/confirm/${rawToken}`)
+        .redirects(0);
+
+      expect(res.status).toBe(500);
+      expect(res.headers.location).toBeUndefined();
     });
   });
 });

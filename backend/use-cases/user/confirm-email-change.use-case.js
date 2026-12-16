@@ -2,12 +2,25 @@
 import User from "../../model/User.js";
 import RefreshToken from "../../model/RefreshToken.js";
 import crypto from "crypto";
+import logger from "../../utilities/general/logger.js";
+import { buildFrontendLoginUrl } from "../../config/trusted-urls.js";
 
 export async function confirmEmailChangeUseCase({ token }) {
-  const clientUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+  let invalidTokenUrl;
+  let emailTakenUrl;
+  let emailChangedUrl;
+
+  try {
+    invalidTokenUrl = buildFrontendLoginUrl("email-token-invalid");
+    emailTakenUrl = buildFrontendLoginUrl("email-taken");
+    emailChangedUrl = buildFrontendLoginUrl("email-changed");
+  } catch (error) {
+    logger.error({ err: error }, "Email change redirect URL configuration is invalid");
+    throw error;
+  }
 
   if (!token) {
-    return { success: false, redirectUrl: clientUrl + "/login?reason=email-token-invalid" };
+    return { success: false, redirectUrl: invalidTokenUrl };
   }
 
   const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
@@ -18,7 +31,7 @@ export async function confirmEmailChangeUseCase({ token }) {
   }).select("+pendingEmailToken +pendingEmailExpiresAt +tokenVersion +lastSecurityEvent");
 
   if (!user) {
-    return { success: false, redirectUrl: clientUrl + "/login?reason=email-token-invalid" };
+    return { success: false, redirectUrl: invalidTokenUrl };
   }
 
   const emailTaken = await User.findOne({
@@ -31,7 +44,7 @@ export async function confirmEmailChangeUseCase({ token }) {
     user.pendingEmailToken = null;
     user.pendingEmailExpiresAt = null;
     await user.save();
-    return { success: false, redirectUrl: clientUrl + "/login?reason=email-taken" };
+    return { success: false, redirectUrl: emailTakenUrl };
   }
 
   user.email = user.pendingEmail;
@@ -48,5 +61,5 @@ export async function confirmEmailChangeUseCase({ token }) {
   await RefreshToken.deleteMany({ userId: user._id });
   await user.save();
 
-  return { success: true, redirectUrl: clientUrl + "/login?reason=email-changed" };
+  return { success: true, redirectUrl: emailChangedUrl };
 }

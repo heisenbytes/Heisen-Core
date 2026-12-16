@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { generateResetToken } from "../../utilities/auth/crypto-utils.js";
 import User from "../../model/User.js";
 import logger from "../../utilities/general/logger.js";
+import { buildPasswordResetUrl, getTrustedFrontendOrigin } from "../../config/trusted-urls.js";
 import { EmailService } from "../../services/email/email.service.js";
 
 const emailService = new EmailService();
@@ -16,10 +17,9 @@ const emailService = new EmailService();
  * @param {Object} dto
  * @param {string} dto.email
  * @param {string} dto.clientIP - For logging
- * @param {string} dto.origin - Frontend origin URL
  * @returns {Object} { success, statusCode, message }
  */
-export async function forgotPasswordUseCase({ email, clientIP, origin }) {
+export async function forgotPasswordUseCase({ email, clientIP }) {
   const successResponse = {
     success: true,
     statusCode: 200,
@@ -35,6 +35,19 @@ export async function forgotPasswordUseCase({ email, clientIP, origin }) {
         statusCode: 400,
         message: "Valid email is required",
         errorCode: "INVALID_EMAIL",
+      };
+    }
+
+    let frontendOrigin;
+    try {
+      frontendOrigin = getTrustedFrontendOrigin();
+    } catch (error) {
+      logger.error({ err: error, email }, "Password reset URL configuration is invalid");
+      return {
+        success: false,
+        statusCode: 500,
+        message: "Unable to process password reset request.",
+        errorCode: "RESET_URL_CONFIGURATION_INVALID",
       };
     }
 
@@ -60,6 +73,14 @@ export async function forgotPasswordUseCase({ email, clientIP, origin }) {
       .digest("hex");
     const resetTokenExpiresAt = new Date(Date.now() + 1 * 60 * 60 * 1000); // 1 hour
 
+    const resetUrl = buildPasswordResetUrl(
+      {
+        token: resetToken,
+        userId: user._id,
+      },
+      frontendOrigin
+    );
+
     user.resetPasswordToken = resetTokenHash;
     user.resetPasswordExpiresAt = resetTokenExpiresAt;
     user.lastSecurityEvent = new Date();
@@ -68,8 +89,6 @@ export async function forgotPasswordUseCase({ email, clientIP, origin }) {
     // Queue email (non-blocking)
     setImmediate(async () => {
       try {
-        const baseUrl = origin || (process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',')[0] : "http://localhost:3000");
-        const resetUrl = `${baseUrl}/reset-password?token=${resetToken}&id=${user._id}`;
         await emailService.sendPasswordResetEmail(user, resetUrl);
         logger.info({ email: user.email }, "Password reset email sent");
       } catch (emailError) {

@@ -18,6 +18,7 @@ const { mockEmailInstance, mockUserFindOne } = vi.hoisted(() => {
 // Mock all dependencies at top level with factory functions
 
 
+
 vi.mock("../../model/User.js", () => ({
   default: {
     findOne: mockUserFindOne,
@@ -47,6 +48,7 @@ const flushImmediate = () => new Promise((resolve) => setImmediate(resolve));
 describe("forgotPasswordUseCase", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("FRONTEND_URL", "https://trusted.example");
     vi.spyOn(console, 'error').mockImplementation(() => { });
 
     // Setup other mocks with default return values
@@ -57,6 +59,7 @@ describe("forgotPasswordUseCase", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   describe("Input validation", () => {
@@ -64,7 +67,6 @@ describe("forgotPasswordUseCase", () => {
       const result = await forgotPasswordUseCase({
         email: null,
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(result).toEqual({
@@ -79,7 +81,6 @@ describe("forgotPasswordUseCase", () => {
       const result = await forgotPasswordUseCase({
         email: 123,
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(result).toEqual({
@@ -98,7 +99,6 @@ describe("forgotPasswordUseCase", () => {
       const result = await forgotPasswordUseCase({
         email: "nonexistent@example.com",
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(result).toEqual({
@@ -124,7 +124,6 @@ describe("forgotPasswordUseCase", () => {
       const result = await forgotPasswordUseCase({
         email: "test@example.com",
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(result).toEqual({
@@ -139,7 +138,6 @@ describe("forgotPasswordUseCase", () => {
       const notFoundResult = await forgotPasswordUseCase({
         email: "nonexistent@example.com",
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       const mockUser = {
@@ -151,7 +149,6 @@ describe("forgotPasswordUseCase", () => {
       const foundResult = await forgotPasswordUseCase({
         email: "test@example.com",
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(notFoundResult).toEqual(foundResult);
@@ -173,7 +170,6 @@ describe("forgotPasswordUseCase", () => {
       const result = await forgotPasswordUseCase({
         email: "test@example.com",
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(result.success).toBe(true);
@@ -190,6 +186,32 @@ describe("forgotPasswordUseCase", () => {
       );
     });
 
+    it("uses FRONTEND_URL and ignores a request-derived origin", async () => {
+      const mockUser = {
+        _id: "user123",
+        email: "test@example.com",
+        save: vi.fn().mockResolvedValue(true),
+      };
+      mockUserFindOne.mockResolvedValue(mockUser);
+
+      const result = await forgotPasswordUseCase({
+        email: "test@example.com",
+        clientIP: "127.0.0.1",
+        origin: "https://attacker.example",
+      });
+
+      expect(result.success).toBe(true);
+      await flushImmediate();
+
+      const resetUrl = mockEmailInstance.sendPasswordResetEmail.mock.calls[0][1];
+      const url = new URL(resetUrl);
+      expect(url.origin).toBe("https://trusted.example");
+      expect(url.pathname).toBe("/reset-password");
+      expect(url.searchParams.get("token")).toBe("reset-token-123");
+      expect(url.searchParams.get("id")).toBe("user123");
+      expect(resetUrl).not.toContain("attacker.example");
+    });
+
     it("should still return success when email sending fails (security)", async () => {
       const mockUser = {
         _id: "user123",
@@ -202,7 +224,6 @@ describe("forgotPasswordUseCase", () => {
       const result = await forgotPasswordUseCase({
         email: "test@example.com",
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(result).toEqual({
@@ -221,6 +242,58 @@ describe("forgotPasswordUseCase", () => {
     });
   });
 
+  describe("Trusted URL configuration", () => {
+    it("fails closed when FRONTEND_URL is missing", async () => {
+      vi.stubEnv("FRONTEND_URL", "");
+
+      const mockUser = {
+        _id: "user123",
+        email: "test@example.com",
+        save: vi.fn().mockResolvedValue(true),
+      };
+      mockUserFindOne.mockResolvedValue(mockUser);
+
+      const result = await forgotPasswordUseCase({
+        email: "test@example.com",
+        clientIP: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 500,
+        message: "Unable to process password reset request.",
+        errorCode: "RESET_URL_CONFIGURATION_INVALID",
+      });
+      expect(mockUser.save).not.toHaveBeenCalled();
+      expect(mockEmailInstance.sendPasswordResetEmail).not.toHaveBeenCalled();
+    });
+
+    it("fails closed when FRONTEND_URL is invalid", async () => {
+      vi.stubEnv("FRONTEND_URL", "not-a-url");
+
+      const mockUser = {
+        _id: "user123",
+        email: "test@example.com",
+        save: vi.fn().mockResolvedValue(true),
+      };
+      mockUserFindOne.mockResolvedValue(mockUser);
+
+      const result = await forgotPasswordUseCase({
+        email: "test@example.com",
+        clientIP: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 500,
+        message: "Unable to process password reset request.",
+        errorCode: "RESET_URL_CONFIGURATION_INVALID",
+      });
+      expect(mockUser.save).not.toHaveBeenCalled();
+      expect(mockEmailInstance.sendPasswordResetEmail).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Error handling", () => {
     it("should return success response on unknown error (security)", async () => {
       mockUserFindOne.mockRejectedValue(new Error("Database connection failed"));
@@ -228,7 +301,6 @@ describe("forgotPasswordUseCase", () => {
       const result = await forgotPasswordUseCase({
         email: "test@example.com",
         clientIP: "127.0.0.1",
-        origin: "http://localhost:3000"
       });
 
       expect(result).toEqual({

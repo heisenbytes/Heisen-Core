@@ -5,8 +5,22 @@ import crypto from "crypto";
 import { generateResetToken } from "../../utilities/auth/crypto-utils.js";
 import emailService from "../../services/email/email.service.js";
 import logger from "../../utilities/general/logger.js";
+import { buildEmailChangeConfirmUrl, getTrustedFrontendOrigin } from "../../config/trusted-urls.js";
 
-export async function requestEmailChangeUseCase({ userId, newEmail, currentPassword, apiBaseUrl }) {
+export async function requestEmailChangeUseCase({ userId, newEmail, currentPassword }) {
+  let frontendOrigin;
+  try {
+    frontendOrigin = getTrustedFrontendOrigin();
+  } catch (error) {
+    logger.error({ err: error, userId }, "Email change URL configuration is invalid");
+    return {
+      success: false,
+      statusCode: 500,
+      message: "Unable to process email change request.",
+      errorCode: "EMAIL_CHANGE_URL_CONFIGURATION_INVALID",
+    };
+  }
+
   const user = await User.findById(userId).select("+password +pendingEmailToken +pendingEmailExpiresAt");
   if (!user) {
     return { success: false, statusCode: 404, message: "User not found.", errorCode: "USER_NOT_FOUND" };
@@ -43,13 +57,12 @@ export async function requestEmailChangeUseCase({ userId, newEmail, currentPassw
 
   const rawToken = generateResetToken();
   const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const confirmUrl = buildEmailChangeConfirmUrl(rawToken, frontendOrigin);
 
   user.pendingEmail = newEmail;
   user.pendingEmailToken = hashedToken;
   user.pendingEmailExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   await user.save();
-
-  const confirmUrl = apiBaseUrl + "/api/v1/user/email/confirm/" + rawToken;
 
   setImmediate(async () => {
     try {

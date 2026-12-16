@@ -7,14 +7,10 @@ export async function handleRequestEmailChange(req, res) {
   const { newEmail, currentPassword } = req.body;
   const userId = req.user.userId;
 
-  // Build backend base URL using req.protocol + host (trust proxy is set)
-  const apiBaseUrl = `${req.protocol}://${req.get('host')}`;
-
   const result = await requestEmailChangeUseCase({
     userId,
     newEmail,
     currentPassword,
-    apiBaseUrl,
   });
 
   return sendUseCaseResponse(req, res, result);

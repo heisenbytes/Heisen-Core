@@ -1,5 +1,5 @@
 // backend/__tests__/integration/auth-forgot-password.test.js
-import { vi, beforeEach, describe, it, expect } from "vitest";
+import { vi, beforeEach, afterEach, describe, it, expect } from "vitest";
 import request from "supertest";
 import app from "../../app.js";
 import emailService from "../../services/email/email.service.js";
@@ -38,6 +38,11 @@ vi.mock("../../services/cloudinaryService.js", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("FRONTEND_URL", "https://trusted.example");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("Suite F — Forgot Password Tests", () => {
@@ -99,5 +104,63 @@ describe("Suite F — Forgot Password Tests", () => {
       .send({ email: "not-an-email" });
       
     expect(res.status).toBe(400);
+  });
+
+  it("F5: Uses trusted FRONTEND_URL and ignores hostile Origin/Referer/Host headers", async () => {
+    vi.stubEnv("FRONTEND_URL", "https://trusted.example");
+    await registerAndVerify(app, emailService);
+    vi.clearAllMocks();
+
+    const res = await request(app)
+      .post("/api/v1/auth/forgot-password")
+      .set("Origin", "https://attacker.example")
+      .set("Referer", "https://attacker.example/reset-password")
+      .set("Host", "attacker.example")
+      .set("X-Forwarded-Host", "attacker.example")
+      .set("X-Forwarded-Proto", "https")
+      .send({ email: TEST_USER.email });
+
+    expect(res.status).toBe(200);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(emailService.sendPasswordResetEmail).toHaveBeenCalledTimes(1);
+    const resetUrl = emailService.sendPasswordResetEmail.mock.calls[0][1];
+    const url = new URL(resetUrl);
+    expect(url.origin).toBe("https://trusted.example");
+    expect(url.pathname).toBe("/reset-password");
+    expect(url.searchParams.get("token")).toBeTruthy();
+    expect(url.searchParams.get("id")).toBeTruthy();
+    expect(resetUrl).not.toContain("attacker.example");
+  });
+
+  it("F6: Fails closed when FRONTEND_URL is missing", async () => {
+    vi.stubEnv("FRONTEND_URL", "https://trusted.example");
+    await registerAndVerify(app, emailService);
+    vi.stubEnv("FRONTEND_URL", "");
+    vi.clearAllMocks();
+
+    const res = await request(app)
+      .post("/api/v1/auth/forgot-password")
+      .send({ email: TEST_USER.email });
+
+    expect(res.status).toBe(500);
+    expect(res.body.errorCode).toBe("RESET_URL_CONFIGURATION_INVALID");
+    expect(emailService.sendPasswordResetEmail).not.toHaveBeenCalled();
+  });
+
+  it("F7: Fails closed when FRONTEND_URL is invalid", async () => {
+    vi.stubEnv("FRONTEND_URL", "https://trusted.example");
+    await registerAndVerify(app, emailService);
+    vi.stubEnv("FRONTEND_URL", "not-a-url");
+    vi.clearAllMocks();
+
+    const res = await request(app)
+      .post("/api/v1/auth/forgot-password")
+      .send({ email: TEST_USER.email });
+
+    expect(res.status).toBe(500);
+    expect(res.body.errorCode).toBe("RESET_URL_CONFIGURATION_INVALID");
+    expect(emailService.sendPasswordResetEmail).not.toHaveBeenCalled();
   });
 });
