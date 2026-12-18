@@ -23,7 +23,9 @@ export function AuthBootstrap({ children }) {
     sessionStorage.removeItem('logout_source');
     sessionStorage.removeItem('login_source');
 
-    // CRITICAL: Cross-tab logout enforcement. Do not add LOGIN handling here — session discovery is handled by middleware and cookie.
+    // CRITICAL: Cross-tab logout enforcement. Session discovery is handled by
+    // AuthBootstrap and the client guards after hydration; page middleware no
+    // longer uses the path-scoped refresh cookie as an auth signal.
     channelRef.current = new BroadcastChannel('auth_channel');
 
     channelRef.current.onmessage = (event) => {

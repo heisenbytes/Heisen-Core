@@ -7,6 +7,26 @@ import { useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
 import { AppSplashScreen } from "@/components/shared/app-splash-screen";
 
+const getSafeReturnTo = (value, fallback = "/") => {
+  if (
+    typeof value !== "string" ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\")
+  ) {
+    return fallback;
+  }
+
+  try {
+    const url = new URL(value, window.location.origin);
+    if (url.origin !== window.location.origin) return fallback;
+    if (url.pathname === "/login" || url.pathname === "/signup") return fallback;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return fallback;
+  }
+};
+
 export function PublicGuard({ children }) {
   const t = useTranslations("infrastructure");
   const { isAuthenticated, isBootstrapComplete } = useSelector((state) => state.auth);
@@ -14,7 +34,8 @@ export function PublicGuard({ children }) {
 
   useEffect(() => {
     if (isBootstrapComplete && isAuthenticated) {
-      router.push("/");
+      const returnTo = new URLSearchParams(window.location.search).get("returnTo");
+      router.push(getSafeReturnTo(returnTo));
     }
   }, [isBootstrapComplete, isAuthenticated, router]);
 

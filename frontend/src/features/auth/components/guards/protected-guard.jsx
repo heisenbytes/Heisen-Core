@@ -14,7 +14,18 @@ export function ProtectedGuard({ children }) {
 
   useEffect(() => {
     if (isBootstrapComplete && !isAuthenticated) {
-      router.push("/login");
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      const safeReturnTo =
+        currentPath.startsWith("/") &&
+        !currentPath.startsWith("//") &&
+        !currentPath.startsWith("/\\")
+          ? currentPath
+          : "/";
+      const loginPath =
+        safeReturnTo === "/"
+          ? "/login"
+          : `/login?returnTo=${encodeURIComponent(safeReturnTo)}`;
+      router.push(loginPath);
     }
   }, [isBootstrapComplete, isAuthenticated, router]);
 
