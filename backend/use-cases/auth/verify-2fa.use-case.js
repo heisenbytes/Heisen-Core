@@ -5,6 +5,29 @@ import { hashToken, generateTokens } from "../../services/auth/token-service.js"
 import { sanitizeUserForResponse } from "../../utilities/auth/user-data-utils.js";
 import logger from "../../utilities/general/logger.js";
 
+const accountEligibilityFailure = (user) => {
+  if (!user.isActive) {
+    return {
+      success: false,
+      statusCode: 403,
+      message: "Account is deactivated. Please contact support.",
+      errorCode: "ACCOUNT_DEACTIVATED",
+    };
+  }
+
+  if (!user.isVerified) {
+    return {
+      success: false,
+      statusCode: 403,
+      message:
+        "Please verify your email address before logging in. Check your inbox for the verification link.",
+      errorCode: "ACCOUNT_NOT_VERIFIED",
+    };
+  }
+
+  return null;
+};
+
 export async function verify2faUseCase({ token, tempToken, userAgent, ipAddress }) {
   try {
     // 1. Verify temp token
@@ -40,9 +63,9 @@ export async function verify2faUseCase({ token, tempToken, userAgent, ipAddress 
 
     const userId = decoded.UserInfo.userId;
 
-    // 3. Find user with 2FA fields
+    // 3. Find user with 2FA fields and account eligibility
     const user = await User.findById(userId).select(
-      "+twoFactorCode +twoFactorExpiry +password +tokenVersion"
+      "+twoFactorCode +twoFactorExpiry +password +tokenVersion +isActive +isVerified"
     );
 
     if (!user) {
@@ -52,6 +75,11 @@ export async function verify2faUseCase({ token, tempToken, userAgent, ipAddress 
         message: "Verification failed. Please log in again.",
         errorCode: "TWO_FACTOR_SESSION_INVALID",
       };
+    }
+
+    const initialEligibilityFailure = accountEligibilityFailure(user);
+    if (initialEligibilityFailure) {
+      return initialEligibilityFailure;
     }
 
     // 4. Check OTP expiry
@@ -75,16 +103,62 @@ export async function verify2faUseCase({ token, tempToken, userAgent, ipAddress 
       };
     }
 
-    // 6. Clear 2FA fields
-    user.twoFactorCode = undefined;
-    user.twoFactorExpiry = undefined;
-    await user.save();
+    // 6. Reload the authoritative user immediately before token issuance and
+    // recheck eligibility. Issue tokens from this fresh object, not the
+    // pre-OTP object, so a concurrent deactivation/unverification cannot be
+    // bypassed by a stale snapshot.
+    const freshUser = await User.findById(userId).select(
+      "+twoFactorCode +twoFactorExpiry +password +tokenVersion +isActive +isVerified"
+    );
 
-    // 7. Generate full auth tokens (identical to normal login)
+    if (!freshUser) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: "Verification failed. Please log in again.",
+        errorCode: "TWO_FACTOR_SESSION_INVALID",
+      };
+    }
+
+    const freshEligibilityFailure = accountEligibilityFailure(freshUser);
+    if (freshEligibilityFailure) {
+      return freshEligibilityFailure;
+    }
+
+    // Revalidate the OTP against the fresh record so a rotated/cleared code
+    // cannot be consumed from the stale pre-OTP object.
+    if (
+      !freshUser.twoFactorCode ||
+      !freshUser.twoFactorExpiry ||
+      freshUser.twoFactorExpiry < new Date()
+    ) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: "Verification code has expired. Please login again.",
+        errorCode: "TWO_FACTOR_EXPIRED",
+      };
+    }
+
+    if (hashToken(token) !== freshUser.twoFactorCode) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: "Invalid verification code",
+        errorCode: "TWO_FACTOR_INVALID",
+      };
+    }
+
+    // 7. Clear 2FA fields on the fresh user and consume the OTP
+    freshUser.twoFactorCode = undefined;
+    freshUser.twoFactorExpiry = undefined;
+    await freshUser.save();
+
+    // 8. Generate full auth tokens (identical to normal login)
     const { accessToken, refreshTokenValue, accessTokenExpiresIn } =
-      await generateTokens(user, userAgent, ipAddress, false);
+      await generateTokens(freshUser, userAgent, ipAddress, false);
 
-    const safeUser = sanitizeUserForResponse(user);
+    const safeUser = sanitizeUserForResponse(freshUser);
 
     logger.info({ userId }, "2FA verification successful");
 

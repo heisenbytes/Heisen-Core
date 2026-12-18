@@ -176,6 +176,8 @@ describe("verify2faUseCase", () => {
       const mockUser = {
         _id: "user123",
         email: "test@example.com",
+        isActive: true,
+        isVerified: true,
         twoFactorCode: "hashedCode",
         twoFactorExpiry: new Date(Date.now() - 1000), // Expired
         save: vi.fn(),
@@ -205,6 +207,8 @@ describe("verify2faUseCase", () => {
       const mockUser = {
         _id: "user123",
         email: "test@example.com",
+        isActive: true,
+        isVerified: true,
         twoFactorCode: undefined,
         twoFactorExpiry: new Date(Date.now() + 60000),
         save: vi.fn(),
@@ -234,6 +238,8 @@ describe("verify2faUseCase", () => {
       const mockUser = {
         _id: "user123",
         email: "test@example.com",
+        isActive: true,
+        isVerified: true,
         twoFactorCode: "hashedCode",
         twoFactorExpiry: undefined,
         save: vi.fn(),
@@ -265,6 +271,8 @@ describe("verify2faUseCase", () => {
       const mockUser = {
         _id: "user123",
         email: "test@example.com",
+        isActive: true,
+        isVerified: true,
         twoFactorCode: "correctHashedCode",
         twoFactorExpiry: new Date(Date.now() + 60000),
         save: vi.fn(),
@@ -297,6 +305,8 @@ describe("verify2faUseCase", () => {
       const mockUser = {
         _id: "user123",
         email: "test@example.com",
+        isActive: true,
+        isVerified: true,
         twoFactorCode: "hashedCode123",
         twoFactorExpiry: new Date(Date.now() + 60000),
         save: vi.fn().mockResolvedValue(true),
@@ -345,6 +355,306 @@ describe("verify2faUseCase", () => {
         { userId: "user123" },
         "2FA verification successful"
       );
+    });
+  });
+
+  describe("Account-state enforcement", () => {
+    it("should deny an initially inactive account with ACCOUNT_DEACTIVATED and no token issuance", async () => {
+      const tempToken = mint2faTempToken("user123");
+
+      const mockUser = {
+        _id: "user123",
+        email: "test@example.com",
+        isActive: false,
+        isVerified: true,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+      User.findById.mockReturnValue({
+        select: vi.fn().mockResolvedValue(mockUser),
+      });
+      generateTokens.mockResolvedValue({
+        accessToken: "mock-access-token",
+        refreshTokenValue: "mock-refresh-value",
+        accessTokenExpiresIn: 900,
+      });
+
+      const result = await verify2faUseCase({
+        token: "123456",
+        tempToken: tempToken,
+        userAgent: "Mozilla/5.0",
+        ipAddress: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 403,
+        message: "Account is deactivated. Please contact support.",
+        errorCode: "ACCOUNT_DEACTIVATED",
+      });
+      expect(generateTokens).not.toHaveBeenCalled();
+      expect(mockUser.save).not.toHaveBeenCalled();
+    });
+
+    it("should deny an initially unverified account with ACCOUNT_NOT_VERIFIED and no token issuance", async () => {
+      const tempToken = mint2faTempToken("user123");
+
+      const mockUser = {
+        _id: "user123",
+        email: "test@example.com",
+        isActive: true,
+        isVerified: false,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+      User.findById.mockReturnValue({
+        select: vi.fn().mockResolvedValue(mockUser),
+      });
+      generateTokens.mockResolvedValue({
+        accessToken: "mock-access-token",
+        refreshTokenValue: "mock-refresh-value",
+        accessTokenExpiresIn: 900,
+      });
+
+      const result = await verify2faUseCase({
+        token: "123456",
+        tempToken: tempToken,
+        userAgent: "Mozilla/5.0",
+        ipAddress: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 403,
+        message:
+          "Please verify your email address before logging in. Check your inbox for the verification link.",
+        errorCode: "ACCOUNT_NOT_VERIFIED",
+      });
+      expect(generateTokens).not.toHaveBeenCalled();
+      expect(mockUser.save).not.toHaveBeenCalled();
+    });
+
+    it("should deny when the account becomes inactive between initial lookup and pre-issuance reload", async () => {
+      const tempToken = mint2faTempToken("user123");
+
+      const initialUser = {
+        _id: "user123",
+        email: "test@example.com",
+        isActive: true,
+        isVerified: true,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+      const freshInactiveUser = {
+        _id: "user123",
+        email: "test@example.com",
+        isActive: false,
+        isVerified: true,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+
+      User.findById.mockImplementation(() => ({
+        select: vi
+          .fn()
+          .mockResolvedValueOnce(initialUser)
+          .mockResolvedValueOnce(freshInactiveUser),
+      }));
+      hashToken.mockReturnValue("hashedCode123");
+      generateTokens.mockResolvedValue({
+        accessToken: "mock-access-token",
+        refreshTokenValue: "mock-refresh-value",
+        accessTokenExpiresIn: 900,
+      });
+
+      const result = await verify2faUseCase({
+        token: "123456",
+        tempToken: tempToken,
+        userAgent: "Mozilla/5.0",
+        ipAddress: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 403,
+        message: "Account is deactivated. Please contact support.",
+        errorCode: "ACCOUNT_DEACTIVATED",
+      });
+      expect(User.findById).toHaveBeenCalledTimes(2);
+      expect(generateTokens).not.toHaveBeenCalled();
+      expect(freshInactiveUser.save).not.toHaveBeenCalled();
+    });
+
+    it("should deny when the account becomes unverified between initial lookup and pre-issuance reload", async () => {
+      const tempToken = mint2faTempToken("user123");
+
+      const initialUser = {
+        _id: "user123",
+        email: "test@example.com",
+        isActive: true,
+        isVerified: true,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+      const freshUnverifiedUser = {
+        _id: "user123",
+        email: "test@example.com",
+        isActive: true,
+        isVerified: false,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+
+      User.findById.mockImplementation(() => ({
+        select: vi
+          .fn()
+          .mockResolvedValueOnce(initialUser)
+          .mockResolvedValueOnce(freshUnverifiedUser),
+      }));
+      hashToken.mockReturnValue("hashedCode123");
+      generateTokens.mockResolvedValue({
+        accessToken: "mock-access-token",
+        refreshTokenValue: "mock-refresh-value",
+        accessTokenExpiresIn: 900,
+      });
+
+      const result = await verify2faUseCase({
+        token: "123456",
+        tempToken: tempToken,
+        userAgent: "Mozilla/5.0",
+        ipAddress: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 403,
+        message:
+          "Please verify your email address before logging in. Check your inbox for the verification link.",
+        errorCode: "ACCOUNT_NOT_VERIFIED",
+      });
+      expect(User.findById).toHaveBeenCalledTimes(2);
+      expect(generateTokens).not.toHaveBeenCalled();
+      expect(freshUnverifiedUser.save).not.toHaveBeenCalled();
+    });
+
+    it("should issue tokens from the freshly reloaded eligible user", async () => {
+      const tempToken = mint2faTempToken("user123");
+
+      const initialUser = {
+        _id: "user123",
+        email: "initial@example.com",
+        isActive: true,
+        isVerified: true,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+      const freshUser = {
+        _id: "user123",
+        email: "fresh@example.com",
+        isActive: true,
+        isVerified: true,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn().mockResolvedValue(true),
+      };
+
+      User.findById.mockImplementation(() => ({
+        select: vi
+          .fn()
+          .mockResolvedValueOnce(initialUser)
+          .mockResolvedValueOnce(freshUser),
+      }));
+      hashToken.mockReturnValue("hashedCode123");
+      generateTokens.mockResolvedValue({
+        accessToken: "mock-access-token",
+        refreshTokenValue: "mock-refresh-value",
+        accessTokenExpiresIn: 900,
+      });
+      sanitizeUserForResponse.mockImplementation((user) => ({
+        id: user._id,
+        email: user.email,
+      }));
+
+      const result = await verify2faUseCase({
+        token: "123456",
+        tempToken: tempToken,
+        userAgent: "Mozilla/5.0",
+        ipAddress: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: true,
+        statusCode: 200,
+        message: "Login successful",
+        data: {
+          user: {
+            id: "user123",
+            email: "fresh@example.com",
+          },
+          accessToken: "mock-access-token",
+          refreshTokenValue: "mock-refresh-value",
+          expiresIn: 900,
+        },
+      });
+      expect(generateTokens).toHaveBeenCalledWith(
+        freshUser,
+        "Mozilla/5.0",
+        "127.0.0.1",
+        false
+      );
+      expect(initialUser.save).not.toHaveBeenCalled();
+      expect(freshUser.save).toHaveBeenCalled();
+    });
+
+    it("should reject when the authoritative user disappears before the pre-issuance reload", async () => {
+      const tempToken = mint2faTempToken("user123");
+
+      const initialUser = {
+        _id: "user123",
+        email: "test@example.com",
+        isActive: true,
+        isVerified: true,
+        twoFactorCode: "hashedCode123",
+        twoFactorExpiry: new Date(Date.now() + 60000),
+        save: vi.fn(),
+      };
+
+      User.findById.mockImplementation(() => ({
+        select: vi
+          .fn()
+          .mockResolvedValueOnce(initialUser)
+          .mockResolvedValueOnce(null),
+      }));
+      hashToken.mockReturnValue("hashedCode123");
+      generateTokens.mockResolvedValue({
+        accessToken: "mock-access-token",
+        refreshTokenValue: "mock-refresh-value",
+        accessTokenExpiresIn: 900,
+      });
+
+      const result = await verify2faUseCase({
+        token: "123456",
+        tempToken: tempToken,
+        userAgent: "Mozilla/5.0",
+        ipAddress: "127.0.0.1",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        statusCode: 400,
+        message: "Verification failed. Please log in again.",
+        errorCode: "TWO_FACTOR_SESSION_INVALID",
+      });
+      expect(User.findById).toHaveBeenCalledTimes(2);
+      expect(generateTokens).not.toHaveBeenCalled();
+      expect(initialUser.save).not.toHaveBeenCalled();
     });
   });
 
